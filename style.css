@@ -63,5 +63,5 @@ body.light #status .status-player { color: #235ca7; }
 .strategy-group { grid-column: 1 / -1; }
 
 .direction-balls { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
-.direction-balls .treasure-ball { font-size:clamp(12px,3.5vw,22px); }
+.direction-balls .treasure-ball-compact { font-size:clamp(12px,3.5vw,22px); }
 .direction-balls .treasure-ball[hidden], #treasureQuote[hidden] { display:none; }

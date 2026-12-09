@@ -107,6 +107,7 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
   ball.hidden=details.hidden=!tie&&!pair;
   if(ball.hidden) {ball.textContent='';details.textContent='';return;}
   ball.textContent=tie&&pair?'三寶':tie?'和':'對子';
+  ball.classList.toggle('treasure-ball-compact',pair);
   const amounts=treasureQuote({tie,pair},quote,settings.Funds);
   const values=[];
   if(tie)values.push('和 '+formatUnits.format(amounts.tie));
