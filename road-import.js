@@ -112,5 +112,42 @@ window.SkyEyeRoadImport = (() => {
     });
   }
 
-  return {scan};
+  // The supported scoreboard places a six-row bead grid at the left of a wide white panel.
+  function locate(image) {
+    const {width,height,data}=image;
+    const pale=(x,y)=>{
+      const i=(Math.floor(y)*width+Math.floor(x))*4;
+      return data[i]>217 && data[i+1]>217 && data[i+2]>217 && data[i+3]>240;
+    };
+    const candidates=[];
+    const step=Math.max(1,Math.round(width/620));
+    let priorWide=false;
+    for(let y=step; y<height; y+=step){
+      let bestLeft=0,bestWidth=0,start=0;
+      for(let x=0; x<=width; x+=step){
+        if(x<width && pale(x,y)) continue;
+        if (x-start>bestWidth){bestLeft=start;bestWidth=x-start;}
+        start=x+step;
+      }
+      const wide=bestWidth>=width*.55;
+      if(wide && !priorWide){
+        const cell=bestWidth*.05085, top=y+bestWidth*.011;
+        const left=bestLeft+bestWidth*.027;
+        const box={left,top,right:left+cell*6,bottom:top+cell*6};
+        if(box.bottom<height && box.right<width && cell>=12){
+          const right=bestLeft+bestWidth*.91;
+          const background=Array.from({length:5},(_,i)=>pale(right,top+(i+.5)*cell));
+          if(background.filter(Boolean).length>=4)candidates.push({box,columns:6,width:bestWidth});
+        }
+      }
+      priorWide=wide;
+    }
+    for(const candidate of candidates.reverse()) {
+      const rows=scan(image,candidate.box,candidate.columns);
+      if(rows.length>=3 && rows.every(row=>row.side && !row.uncertain))return candidate;
+    }
+    return null;
+  }
+
+  return {scan,locate};
 })();

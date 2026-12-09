@@ -28,25 +28,6 @@ document.querySelectorAll('[data-pair]').forEach(button => {
 function patternOptions(settings) {
   return {graphics:true, majority:false, first:false, ...settings.PatternOptions};
 }
-function threeRoad(sequence, options) {
-  const settled = sequence.replaceAll('T','');
-  const offset = Math.floor(settled.length/3)*3;
-  if (offset < 3) return 0;
-  const prior = settled.slice(offset-3,offset);
-  const majority = prior.split('B').length >= 3 ? 66 : 80;
-  const first = prior.charCodeAt(0);
-  if (options.majority && options.first) return majority === first ? first : 0;
-  return options.majority ? majority : options.first ? first : 0;
-}
-function patternSignal(sequence, decision, options) {
-  const threeEnabled = options.majority || options.first;
-  const three = threeRoad(sequence, options);
-  const graphic = options.graphics ? decision.Side : 0;
-  if (!threeEnabled) return {side:graphic, note:''};
-  if (!options.graphics) return {side:three, note:three?'三株路':''};
-  if (graphic && three && graphic === three) return {side:graphic,note:'同向'};
-  return {side:0,note:graphic && three ? '方向衝突' : '等待確認'};
-}
 function voteShare(banker,player,three) {
   banker += Number(three===66); player += Number(three===80);
   return banker+player ? 100*Math.max(banker,player)/(banker+player) : 0;
@@ -90,18 +71,95 @@ function renderStatus(rounds, decision, reason){
   );
 }
 
-function home(){try{let s=state.Settings,r=call('home',{Sequence:state.Sequence,Settings:s}),d=r.decision,seq=state.Sequence;const cnt=c=>[...seq].filter(x=>x===c).length;const options=patternOptions(s), signal=patternSignal(seq,d,options);
-const three=threeRoad(seq,options);
-renderStatus(seq.length,{...d,Side:signal.side,B:(options.graphics?d.B:0)+(three===66),P:(options.graphics?d.P:0)+(three===80),Share:options.graphics&&!options.majority&&!options.first?d.Share:voteShare(options.graphics?d.B:0,options.graphics?d.P:0,three)},signal.note);
-const pairRecent=state.Pairs.slice(-16);
-$('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
-$('sideObservation').textContent=sideObservation(seq,state.Pairs);
-for (let i=0; i<r.history.length; i++) {
-  const pair=pairText(state.Pairs[seq.length-i-1]);
-  if(pair) r.history[r.history.length-i-1]=row+'｜'+pair;
-}$('roadPointsMode').textContent=state.ShowPoints?'顯示莊閒':'顯示點數';$('roadPointsMode').setAttribute('aria-pressed',String(!!state.ShowPoints));$('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;for(let i=0;i<5;i++){let b=$('road'+i),height=innerWidth<380?54:innerWidth<850?66:120,cols=Math.max(8,Math.floor(b.clientWidth/(height/6))),svg=svgRoad(r.roads[i],i,cols);svg.style.width=(Math.max(cols,...(r.roads[i]||[]).map(c=>c.C+1))*height/6)+'px';b.replaceChildren(svg);b.scrollLeft=b.scrollWidth}$('combo').textContent=`組合：${state.Combo}｜${s.Keys.length}/${r.count}`;$('direction').textContent=name(signal.side);$('direction').className='direction '+(signal.side===66?'B':signal.side===80?'P':'wait');
-$('stake').textContent=(options.graphics && signal.side===d.Side)||s.Funds.Direction?r.stake:'0';
-setSignalRows(options.graphics?d.Signals||[]:[]);$('stats').textContent=`中${r.W}｜掛${r.L}｜和${r.T}｜觀望${r.Skip}`+(r.W+r.L?`｜命中 ${(100*r.W/(r.W+r.L)).toFixed(1)}%`:'');setRows('history',r.history.slice().reverse());$('wallet').textContent=r.wallet;$('pnl').textContent=r.profit;$('pnl').className=r.fund.PNL>0?'pos':r.fund.PNL<0?'neg':'';$('fundname').textContent=meta.menu.find(m=>m.Kind===s.Funds.Kind)?.Name||'';let f=r.fund;$('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${r.position}｜${f.Paused||'進行中'}｜投注量 ${r.turnover}｜鎖利 ${r.locked}｜回撤 ${r.drawdown}`;setRows('ledger',r.ledger.slice().reverse());checkRoundLimit(f,s.Funds.planned);}catch(e){note(e.message)}}
+let fundCoreLoading;
+function loadFundCore() {
+  if (!fundCoreLoading) fundCoreLoading = (async () => {
+    const runtime = new Go();
+    const response = await fetch('./fund-engine.wasm.gz?v=20261209-v104');
+    if (!response.ok) throw Error('籌碼核心下載失敗');
+    const wasm = response.body.pipeThrough(new DecompressionStream('gzip'));
+    const {instance} = await WebAssembly.instantiate(await new Response(wasm).arrayBuffer(), runtime.importObject);
+    runtime.run(instance).catch(console.error);
+    if (!window.skyeyeFundCall) throw Error('籌碼核心啟動失敗');
+  })().catch(error => {fundCoreLoading=null; throw error;});
+  return fundCoreLoading;
+}
+
+const formatUnits = new Intl.NumberFormat('zh-TW', {maximumFractionDigits:0});
+const deltaText = cents => (cents > 0 ? '+' : '') + formatUnits.format(Math.sign(cents)*Math.round(Math.abs(cents)/100));
+
+function settledRows(rows) {
+  const history=[], ledger=[];
+  for (const row of rows || []) {
+    const round=String(row.N).padStart(3,'0');
+    const pair=pairText(state.Pairs[row.N-1]);
+    const side=row.Stake ? name(row.Side) : '觀望';
+    const outcome=name(row.Result);
+    const details=row.Stake ? `${row.Label} ${deltaText(row.Delta)}` : row.Label;
+    history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}`);
+    ledger.push(`${round} ${side}→${outcome}｜${details}${pair?'｜'+pair:''}`);
+  }
+  return {history:history.reverse(),ledger:ledger.reverse()};
+}
+
+let quoteGeneration=0;
+async function home(){
+  const generation=++quoteGeneration;
+  const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
+  const wait=$('stake');
+  wait.textContent='—';
+  try {
+    await loadFundCore();
+    if(generation!==quoteGeneration || $('home').hidden) return;
+    const r=call('home',{Sequence:seq,Settings:settings}), d=r.decision;
+    const quote=JSON.parse(window.skyeyeFundCall(JSON.stringify({Sequence:seq,Settings:settings})));
+    if(quote.error) throw Error(quote.error);
+    const three=quote.ThreeSide, f=quote.State;
+    const banker=options.graphics?d.B:0, player=options.graphics?d.P:0;
+    const share=options.graphics&&!options.majority&&!options.first?d.Share:voteShare(banker,player,three);
+    renderStatus(seq.length,{Side:quote.PatternSide,B:banker+(three===66),P:player+(three===80),Share:share},quote.Reason);
+    $('actualDirection').textContent=settings.Funds.Direction?'固定 '+name(quote.ActualSide):quote.Stake==='0'?'':'配注 '+name(quote.ActualSide);
+    $('direction').textContent=name(quote.ActualSide);
+    $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
+    wait.textContent=quote.Stake;
+    const pairRecent=state.Pairs.slice(-16);
+    $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
+    $('sideObservation').textContent=sideObservation(seq,state.Pairs);
+    $('roadPointsMode').textContent=state.ShowPoints?'顯示莊閒':'顯示點數';
+    $('roadPointsMode').setAttribute('aria-pressed',String(!!state.ShowPoints));
+    const cnt=c=>[...seq].filter(x=>x===c).length;
+    $('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;
+    for(let i=0;i<5;i++){
+      const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
+      const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
+      const cells=r.roads[i]||[], svg=svgRoad(cells,i,cols);
+      svg.style.width=(Math.max(cols,...cells.map(c=>c.C+1))*height/6)+'px';
+      board.replaceChildren(svg);
+      board.scrollLeft=board.scrollWidth;
+    }
+    $('combo').textContent=`組合：${state.Combo}｜${settings.Keys.length}/${r.count}`;
+    const signals=options.graphics?[...(d.Signals||[])]:[];
+    if(three) signals.push({Source:'三株路',Name:'方向',Side:three});
+    setSignalRows(signals);
+    const {history,ledger}=settledRows(quote.Rows);
+    $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
+    setRows('history',history);
+    setRows('ledger',ledger);
+    $('wallet').textContent=quote.Wallet;
+    $('pnl').textContent=quote.Profit;
+    $('pnl').className=f.PNL>0?'pos':f.PNL<0?'neg':'';
+    $('fundname').textContent=meta.menu.find(m=>m.Kind===settings.Funds.Kind)?.Name||'';
+    $('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${quote.Position}｜${f.Paused||'進行中'}｜投注量 ${quote.Turnover}｜鎖利 ${quote.Locked}｜回撤 ${quote.Drawdown}`;
+    checkRoundLimit(f,settings.Funds.planned);
+  } catch(error) {
+    if(generation!==quoteGeneration) return;
+    $('actualDirection').textContent='配注計算失敗';
+    $('direction').textContent='—';
+    $('direction').className='direction wait';
+    for (const id of ['wallet','pnl','stats','fundstats']) $(id).textContent='—';
+    setRows('history',[]);setRows('ledger',[]);note(error.message);
+  }
+}
 function select(id,opts,value){let x=typeof id==='string'?$(id):id;x.replaceChildren(...opts.map(([v,t])=>{let o=el('option',t);o.value=v;return o}));x.value=String(value??opts[0][0]);return x}
 function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions={graphics:$('patternGraphics').checked,majority:$('patternMajority').checked,first:$('patternFirst').checked};draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
@@ -357,6 +415,23 @@ function scanRoadSelection() {
   showRoadReview();
 }
 
+function autoRoadSelection() {
+  if (!roadImage) return;
+  const found = SkyEyeRoadImport.locate(roadImage);
+  if (!found) {
+    $('roadImportStatus').textContent = '找不到完整珠盤路，請點格線的兩個對角。';
+    return;
+  }
+  roadStart = null;
+  roadBox = found.box;
+  $('roadColumns').value = found.columns;
+  paintRoadSelection();
+  scanRoadSelection();
+  $('roadImportStatus').textContent = '已自動框選｜' + $('roadImportStatus').textContent;
+}
+
+$('autoRoadSelection').onclick = autoRoadSelection;
+
 async function readRoadFile(event) {
   const file = event.target.files[0];
   event.target.value = '';
@@ -364,6 +439,7 @@ async function readRoadFile(event) {
   const request = ++roadRequest;
   roadImage = null; roadStart = null; roadBox = null; roadRows = [];
   roadCanvas.hidden = true;
+  $('autoRoadSelection').hidden = true;
   $('roadReview').replaceChildren();
   $('applyRoadImport').disabled = true;
   $('roadExpected').value = '';
@@ -379,7 +455,8 @@ async function readRoadFile(event) {
     roadContext.drawImage(image,0,0,roadCanvas.width,roadCanvas.height);
     roadImage = roadContext.getImageData(0,0,roadCanvas.width,roadCanvas.height);
     roadCanvas.hidden = false;
-    $('roadImportStatus').textContent = '請先點珠盤路左上角，再點右下角。';
+    $('autoRoadSelection').hidden = false;
+    autoRoadSelection();
   } catch {
     if (request === roadRequest) $('roadImportStatus').textContent = '讀不到這張圖，請改用 PNG 或 JPEG 截圖。';
   } finally {
@@ -417,6 +494,7 @@ $('roadImportDialog').addEventListener('close', () => {
   roadImage = null; roadStart = null; roadBox = null; roadRows = [];
   roadCanvas.hidden = true;
   roadCanvas.width = roadCanvas.height = 1;
+  $('autoRoadSelection').hidden = true;
   $('roadExpected').value = '';
   $('roadReview').replaceChildren();
   $('roadImportStatus').textContent = '';
