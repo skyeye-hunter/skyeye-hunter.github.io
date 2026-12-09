@@ -37,15 +37,48 @@ function pairRank(pairs) {
   const banker = count(1), player = count(2);
   return banker === player ? '莊對 = 閒對' : banker > player ? '莊對 > 閒對' : '閒對 > 莊對';
 }
-function treasureSignal(sequence, pairs) {
-  if(sequence.length<16) return {tie:false,pair:false};
-  const next=sequence.length;
-  // Bead-road columns have six rows. A continued run is signaled only at its second mark.
-  const freshMatch=matches=>matches(next-6)&&matches(next-12)&&!matches(next-18);
-  return {
-    tie:freshMatch(index=>sequence[index]==='T'),
-    pair:freshMatch(index=>Number.isInteger(pairs[index])&&pairs[index]>0)
-  };
+function treasurePatterns(marks) {
+  const rowCount=6, next=marks.length;
+  const column=Math.floor(next/rowCount), row=next%rowCount;
+  function at(c,r) {
+    if(c<0||r<0||r>=rowCount) return undefined;
+    return marks[c*rowCount+r];
+  }
+  const matches=[];
+  function line(name,dc,dr,pattern) {
+    const behind=distance=>at(column+dc*distance,row+dr*distance);
+    if(pattern.every((mark,i)=>behind(i+1)===mark) && behind(pattern.length+1)!==pattern[0])
+      matches.push(name);
+  }
+  line('橫向雙點',-1,0,[true,true]);
+  line('直向連線',0,-1,[true,true,true]);
+  line('右上斜線',-1,1,[true,true,true,true,true]);
+  line('右下斜線',-1,-1,[true,true,true,true,true]);
+  for(const [name,dc,dr] of [['橫向',-1,0],['直向',0,-1],['右上斜',-1,1],['右下斜',-1,-1]]) {
+    line(name+'單跳',dc,dr,[false,true,false,true]);
+    line(name+'雙跳',dc,dr,[false,false,true,true]);
+  }
+  if(next>=4 && marks.slice(next-4).every(mark=>mark===true) && marks[next-5]!==true)
+    matches.push('長龍');
+  if(at(column-1,row)===true && at(column,row-1)===true && at(column-1,row-1)===false)
+    matches.push('鄰近格');
+  const previous=Array.from({length:rowCount},(_,r)=>at(column-1,r));
+  const before=Array.from({length:rowCount},(_,r)=>at(column-2,r));
+  function repeated(label, template) {
+    if(template.every(mark=>typeof mark==='boolean') && template.filter(Boolean).length>=2 &&
+       before.every((mark,r)=>mark===template[r]) && row===template.indexOf(true)) matches.push(label);
+  }
+  repeated('整列重複',previous);
+  repeated('鏡像排列',[...previous].reverse());
+  return [...new Set(matches)];
+}
+
+function treasureSignal(sequence,pairs) {
+  if(sequence.length<16) return {tie:false,pair:false,tiePatterns:[],pairPatterns:[]};
+  const tiePatterns=treasurePatterns([...sequence].map(result=>result==='T'));
+  const pairMarks=Array.from({length:sequence.length},(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined);
+  const pairPatterns=pairMarks.slice(-16).filter(mark=>mark===true).length>=2 ? treasurePatterns(pairMarks) : [];
+  return {tie:tiePatterns.length>0,pair:pairPatterns.length>0,tiePatterns,pairPatterns};
 }
 
 function treasureQuote(signal, quote, config) {
@@ -70,7 +103,7 @@ function treasureQuote(signal, quote, config) {
 
 function renderTreasureSignal(sequence,pairs,quote,settings) {
   const ball=$('treasureDirection'), details=$('treasureQuote');
-  const {tie,pair}=patternOptions(settings).treasures ? treasureSignal(sequence,pairs) : {};
+  const {tie,pair,tiePatterns,pairPatterns}=patternOptions(settings).treasures ? treasureSignal(sequence,pairs) : {};
   ball.hidden=details.hidden=!tie&&!pair;
   if(ball.hidden) {ball.textContent='';details.textContent='';return;}
   ball.textContent=tie&&pair?'三寶':tie?'和':'對子';
@@ -78,7 +111,10 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
   const values=[];
   if(tie)values.push('和 '+formatUnits.format(amounts.tie));
   if(pair)values.push('莊對 '+formatUnits.format(amounts.bankerPair),'閒對 '+formatUnits.format(amounts.playerPair));
-  details.textContent='配注試算｜'+values.join('｜');
+  const reasons=[];
+  if(tie) reasons.push('和・'+tiePatterns.join('、'));
+  if(pair) reasons.push('對子・'+pairPatterns.join('、'));
+  details.textContent='棋盤路｜'+reasons.join('｜')+'　配注試算｜'+values.join('｜');
 }
 
 function sideObservation(sequence, pairs) {
