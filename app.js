@@ -26,7 +26,7 @@ document.querySelectorAll('[data-pair]').forEach(button => {
   button.onclick = () => { pendingPairs ^= Number(button.dataset.pair); renderPairInput(); };
 });
 function patternOptions(settings) {
-  return {graphics:true, majority:false, first:false, ...settings.PatternOptions};
+  return {graphics:true, majority:false, first:false, treasures:false, ...settings.PatternOptions};
 }
 function voteShare(banker,player,three) {
   banker += Number(three===66); player += Number(three===80);
@@ -37,6 +37,50 @@ function pairRank(pairs) {
   const banker = count(1), player = count(2);
   return banker === player ? '莊對 = 閒對' : banker > player ? '莊對 > 閒對' : '閒對 > 莊對';
 }
+function treasureSignal(sequence, pairs) {
+  if(sequence.length<16) return {tie:false,pair:false};
+  const next=sequence.length;
+  // Bead-road columns have six rows. A continued run is signaled only at its second mark.
+  const freshMatch=matches=>matches(next-6)&&matches(next-12)&&!matches(next-18);
+  return {
+    tie:freshMatch(index=>sequence[index]==='T'),
+    pair:freshMatch(index=>Number.isInteger(pairs[index])&&pairs[index]>0)
+  };
+}
+
+function treasureQuote(signal, quote, config) {
+  const amounts={tie:0,bankerPair:0,playerPair:0};
+  const fund=quote.State;
+  if(fund.Paused) return amounts;
+  const pending=Number(quote.Stake.replaceAll(',',''))*100;
+  const profit=Math.max(0,fund.PNL-fund.Locked);
+  let room=Math.max(0,Math.floor(Math.min(
+    profit, config.Capital*100+fund.PNL-fund.Locked,config.Stop*100+fund.PNL
+  )/100-pending/100));
+  if(signal.tie && !(quote.ActualSide===84 && pending>0)) {
+    const stake=Math.min(Math.floor(profit/1000),config.Max,room);
+    if(stake>=config.Min) {amounts.tie=stake;room-=stake;}
+  }
+  if(signal.pair) {
+    const stake=Math.min(Math.floor(profit/2500),config.Max,Math.floor(room/2));
+    if(stake>=config.Min) amounts.bankerPair=amounts.playerPair=stake;
+  }
+  return amounts;
+}
+
+function renderTreasureSignal(sequence,pairs,quote,settings) {
+  const ball=$('treasureDirection'), details=$('treasureQuote');
+  const {tie,pair}=patternOptions(settings).treasures ? treasureSignal(sequence,pairs) : {};
+  ball.hidden=details.hidden=!tie&&!pair;
+  if(ball.hidden) {ball.textContent='';details.textContent='';return;}
+  ball.textContent=tie&&pair?'三寶':tie?'和':'對子';
+  const amounts=treasureQuote({tie,pair},quote,settings.Funds);
+  const values=[];
+  if(tie)values.push('和 '+formatUnits.format(amounts.tie));
+  if(pair)values.push('莊對 '+formatUnits.format(amounts.bankerPair),'閒對 '+formatUnits.format(amounts.playerPair));
+  details.textContent='配注試算｜'+values.join('｜');
+}
+
 function sideObservation(sequence, pairs) {
   if (sequence.length < 16) return '';
   for (let age=0; age<3; age++) {
@@ -107,6 +151,7 @@ async function home(){
   const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
   const wait=$('stake');
   wait.textContent='—';
+  $('treasureDirection').hidden=$('treasureQuote').hidden=true;
   try {
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
@@ -121,6 +166,7 @@ async function home(){
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
     wait.textContent=quote.Stake;
+    renderTreasureSignal(seq,state.Pairs,quote,settings);
     const pairRecent=state.Pairs.slice(-16);
     $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
     $('sideObservation').textContent=sideObservation(seq,state.Pairs);
@@ -164,6 +210,7 @@ function updatePatternView() {
   const first=$('patternFirst').checked;
   const help=$('patternHelp');
   $('graphicSettings').hidden=!graphics;
+  $('treasureHelp').hidden=!$('patternTreasures').checked;
   help.hidden=!majority&&!first;
   if(help.hidden) { help.replaceChildren(); return; }
   const example=majority&&first
@@ -175,10 +222,10 @@ function updatePatternView() {
     el('small',majority&&first?'兩法同向出訊號，相反就觀望。每組三顆，和局不占格。':'每組三顆，和局不占格。'));
   if(graphics) help.append(el('p','圖形與三株路同向才出訊號。'));
 }
-for (const id of ['patternGraphics','patternMajority','patternFirst'])
+for (const id of ['patternGraphics','patternMajority','patternFirst','patternTreasures'])
   $(id).addEventListener('change',updatePatternView);
-function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;updatePatternView();category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
-function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions={graphics:$('patternGraphics').checked,majority:$('patternMajority').checked,first:$('patternFirst').checked};draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
+function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;$('patternTreasures').checked=options.treasures;updatePatternView();category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
+function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions={graphics:$('patternGraphics').checked,majority:$('patternMajority').checked,first:$('patternFirst').checked,treasures:$('patternTreasures').checked};draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});renderStrategy()}
 function cardVisual(c){let cells=c.Cells||[],cols=c.Cols||1,rows=c.Rows||1;if(!cells.length){let seq=c.Sequence||'';if(c.Kind===6){cells=[...seq].map((v,i)=>({C:Math.floor(i/3),R:i%3,V:v.charCodeAt(0)}));cols=Math.ceil(seq.length/3);rows=3}else{let col=0,row=0,prev='',arr=[...seq,...(c.Next?[String.fromCharCode(c.Next)]:[])];cells=arr.map((v,i)=>{if(i&&v===prev)row++;else if(i){col++;row=0}prev=v;return{C:col,R:row,V:v.charCodeAt(0),Future:i===arr.length-1&&!!c.Next}});cols=col+1;rows=Math.max(1,...cells.map(v=>v.R+1))}}return svgRoad(cells,c.Kind===4?4:c.Kind===3?3:c.Kind===5?0:1,cols,rows,true)}
 function strategyGroups(cards) {
@@ -221,7 +268,7 @@ variantsRow.append(...variants);
 box.append(el('strong',group.name),variantsRow);
 return box}));let old=$('preset').value;let opts=[...catalog.presets.map((p,i)=>['b'+i,p.Name]),['random','我幫你搭配'],...draft.Custom.map((p,i)=>['s'+i,p.Name])];select('preset',opts,opts.some(x=>x[0]===old)?old:opts[0][0])}
 function choose(all,on){let list=catalog.cards.filter(x=>all||x.rule.Category===category).map(x=>x.rule.Key);draft.Keys=on?[...new Set([...draft.Keys,...list])]:draft.Keys.filter(x=>!list.includes(x));renderStrategy()}
-$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){const o=patternOptions(p);$('patternGraphics').checked=o.graphics;$('patternMajority').checked=o.majority;$('patternFirst').checked=o.first;updatePatternView()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions)});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{readPolicy();validate(draft);state.Combo=draft._combo||'已儲存組合';delete draft._combo;state.Settings=draft;save();page('home')}catch(e){note(e.message)}};
+$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){const o=patternOptions(p);$('patternGraphics').checked=o.graphics;$('patternMajority').checked=o.majority;$('patternFirst').checked=o.first;$('patternTreasures').checked=o.treasures;updatePatternView()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions)});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{readPolicy();validate(draft);state.Combo=draft._combo||'已儲存組合';delete draft._combo;state.Settings=draft;save();page('home')}catch(e){note(e.message)}};
 function field(container,label,id,val,type='number'){let l=el('label',label),x=el('input');x.id=id;x.type=type;x.value=val??'';if(type==='number')x.step='any';l.append(x);container.append(l);return x}
 function selectLabel(container,label,id,opts,val){let l=el('label',label),x=el('select');x.id=id;select(x,opts,val);l.append(x);container.append(l);return x}
 function openCustom(item,copyMode=false){edit=clone(item||{ID:'X'+Date.now(),Name:'我的牌路',Source:'大路',Kind:'sequence',Pattern:'BPP',Next:66,Mirror:true,Cols:8,Target:-1,Start:0,Min:3});edit._old=copyMode?'':item?.ID||'';renderEditor();$('customEditor').hidden=false;$('customEditor').scrollIntoView({block:'start'})}
