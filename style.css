@@ -15,9 +15,9 @@
 #status .status-neutral { color: var(--muted); }
 body.light #status .status-player { color: #235ca7; }
 
-.road-tools { margin-block: 4px 7px; }
-.road-manual-point { display: flex; align-items: center; gap: 5px; }
-.road-manual-point input { width: 64px; }
+.home-status { display:flex; align-items:center; gap:6px; margin-bottom:5px; }
+.home-status #status { flex:1; min-width:0; margin:0; }
+.home-status #openRoadImport { flex:none; white-space:nowrap; padding:5px 9px; font-size:13px; }
 #roadImportDialog {
   width: min(95vw, 580px);
   max-height: 88dvh;
