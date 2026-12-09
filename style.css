@@ -14,3 +14,38 @@
 #status .status-player { color: #81b4ff; }
 #status .status-neutral { color: var(--muted); }
 body.light #status .status-player { color: #235ca7; }
+
+.road-tools { margin-block: 4px 7px; }
+.road-manual-point { display: flex; align-items: center; gap: 5px; }
+.road-manual-point input { width: 64px; }
+#roadImportDialog {
+  width: min(95vw, 580px);
+  max-height: 88dvh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+#roadImportDialog::backdrop { background: #0009; }
+#roadImportDialog p { margin-block: 8px; }
+.road-dialog-head, .road-review-row { display: flex; align-items: center; gap: 6px; }
+.road-dialog-head { justify-content: space-between; margin-bottom: 8px; }
+#roadImportDialog input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#roadImportDialog label:focus-within { outline: 2px solid var(--gold); }
+#roadPhoto { width: 100%; height: auto; cursor: crosshair; display: block; }
+#roadPhoto[hidden] { display: none; }
+#roadReview { max-height: 36dvh; overflow: auto; }
+.road-review-row { margin-block: 4px; }
+.road-review-row select, .road-review-row input { width: 72px; }
+.road-review-row span { flex: 1; }
+.road-dialog-actions { justify-content: flex-end; margin-top: 8px; }
+.road-dialog-actions label { display: flex; align-items: center; gap: 6px; }
+#applyRoadImport:disabled { opacity: .55; cursor: default; }
+
+.fund-field-warning, #fundValidation { color: var(--loss); }
+.fund-field-warning input[aria-invalid], .fund-field-warning select[aria-invalid] { border-color: var(--loss); }
+.fund-warning-detail { display: block; color: var(--loss); line-height: 1.4; margin-top: 4px; }
+#fundValidation { margin: 6px 0; padding-inline-start: 1.4em; }
+#applyFund:disabled { opacity: .55; cursor: default; }
+.road-dialog-actions label[hidden] { display: none; }

@@ -8,9 +8,16 @@ function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequ
 function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
 try{const raw=localStorage.getItem(KEY);if(raw){let x=JSON.parse(raw);if(!/^[BPT]{0,400}$/.test(x.Sequence))throw Error('牌局資料錯誤');validate(x.Settings);state={...state,...x};delete state.Archives}}catch(e){note('舊資料無法讀取：'+e.message)}normalize(state.Settings);
 try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局；不再保留封存紀錄。')}}}catch(e){note('舊網頁資料未移轉')}
+state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
+  const point = Array.isArray(state.Points) ? state.Points[i] : null;
+  return Number.isInteger(point) && point >= 0 && point <= 9 ? point : null;
+});
 function save(){try{delete state.Archives;localStorage.setItem(KEY,JSON.stringify(state));const legacy=localStorage.getItem('skyeye.web.v010');if(legacy){try{const p=JSON.parse(legacy);if(p&&typeof p==='object'&&(Object.prototype.hasOwnProperty.call(p,'archives')||p.seq)){delete p.archives;p.seq='';localStorage.setItem('skyeye.web.v010',JSON.stringify(p))}}catch(e){/* preserve unreadable legacy data */}}$('storageStatus').textContent='｜本機保存'}catch(e){$('storageStatus').textContent='｜保存失敗';note('本機保存失敗，請匯出設定備份')}}
 const roadnames=['棋盤路','大路','大眼仔','小路','曱甴路'];for(let [i,n] of roadnames.entries()){let p=el('article',null,'road'),r=el('div',null,'roadscroll');r.id='road'+i;p.append(el('h2',n),r);$('roads').append(p)}
-function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),step=20;cols=Math.max(cols||1,...(cells||[]).map(c=>c.C+1));rows=Math.max(rows||1,...(cells||[]).map(c=>c.R+1));svg.setAttribute('viewBox',`0 0 ${cols*step} ${rows*step}`);svg.setAttribute('width',cols*step);svg.setAttribute('height',rows*step);const n=(tag,a)=>{let x=document.createElementNS(NS,tag);for(let [k,v] of Object.entries(a))x.setAttribute(k,v);svg.append(x);return x};for(let i=0;i<=cols;i++)n('line',{x1:i*step,x2:i*step,y1:0,y2:rows*step,stroke:'var(--line)','stroke-width':.75});for(let j=0;j<=rows;j++)n('line',{x1:0,x2:cols*step,y1:j*step,y2:j*step,stroke:'var(--line)','stroke-width':.75});for(let c of cells||[]){if(![66,80,84,82,85].includes(c.V))continue;let x=c.C*step+10,y=c.R*step+10,cl=[66,82].includes(c.V)?'#d64c58':c.V===84?'#37a97b':'#4b8bd8',opacity=c.Future?.5:1;if(kind===4)n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:cl,'stroke-width':2,opacity});else n('circle',{cx:x,cy:y,r:7.5,stroke:cl,fill:kind===0||kind===3?cl:'none','stroke-width':1.7,opacity,'stroke-dasharray':c.Future?'3 2':'none'});if(c.Ties){n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:'#37a97b','stroke-width':2});if(c.Ties>1)n('text',{x:x+4,y:y-3,'font-size':8,fill:'var(--text)'}).textContent=c.Ties}}return svg}
+function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),step=20;cols=Math.max(cols||1,...(cells||[]).map(c=>c.C+1));rows=Math.max(rows||1,...(cells||[]).map(c=>c.R+1));svg.setAttribute('viewBox',`0 0 ${cols*step} ${rows*step}`);svg.setAttribute('width',cols*step);svg.setAttribute('height',rows*step);const n=(tag,a)=>{let x=document.createElementNS(NS,tag);for(let [k,v] of Object.entries(a))x.setAttribute(k,v);svg.append(x);return x};for(let i=0;i<=cols;i++)n('line',{x1:i*step,x2:i*step,y1:0,y2:rows*step,stroke:'var(--line)','stroke-width':.75});for(let j=0;j<=rows;j++)n('line',{x1:0,x2:cols*step,y1:j*step,y2:j*step,stroke:'var(--line)','stroke-width':.75});for(let c of cells||[]){if(![66,80,84,82,85].includes(c.V))continue;let x=c.C*step+10,y=c.R*step+10,cl=[66,82].includes(c.V)?'#d64c58':c.V===84?'#37a97b':'#4b8bd8',opacity=c.Future?.5:1;if(kind===4)n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:cl,'stroke-width':2,opacity});else n('circle',{cx:x,cy:y,r:7.5,stroke:cl,fill:kind===0||kind===3?cl:'none','stroke-width':1.7,opacity,'stroke-dasharray':c.Future?'3 2':'none'});if(kind===0&&!mini){
+  const point=state.Points[c.C*6+c.R];
+  n('text',{x,y:y+3.4,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff',opacity}).textContent=state.ShowPoints&&point!=null?point:name(c.V);
+}if(c.Ties){n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:'#37a97b','stroke-width':2});if(c.Ties>1)n('text',{x:x+4,y:y-3,'font-size':8,fill:'var(--text)'}).textContent=c.Ties}}return svg}
 function setRows(id,lines){let box=$(id);box.replaceChildren(...(lines.length?lines:['—']).map(t=>el('div',t,'row')))}
 function setSignalRows(signals){const box=$('signals');if(!signals.length){setRows('signals',['等待新牌路']);return}box.replaceChildren(...signals.map(v=>{const row=el('div',null,'row'),label=el('span',`${v.Source}・${v.Name}`,'signal-label'),direction=el('span',`→ ${name(v.Side)}`,'signal-direction');label.title=label.textContent;row.append(label,direction);return row}))}
 let warnedRoundLimit=0;
@@ -28,7 +35,7 @@ function renderStatus(rounds, decision){
   );
 }
 
-function home(){try{let s=state.Settings,r=call('home',{Sequence:state.Sequence,Settings:s}),d=r.decision,seq=state.Sequence;const cnt=c=>[...seq].filter(x=>x===c).length;renderStatus(seq.length,d);$('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;for(let i=0;i<5;i++){let b=$('road'+i),height=innerWidth<380?54:innerWidth<850?66:120,cols=Math.max(8,Math.floor(b.clientWidth/(height/6))),svg=svgRoad(r.roads[i],i,cols);svg.style.width=(Math.max(cols,...(r.roads[i]||[]).map(c=>c.C+1))*height/6)+'px';b.replaceChildren(svg);b.scrollLeft=b.scrollWidth}$('combo').textContent=`組合：${state.Combo}｜${s.Keys.length}/${r.count}`;$('direction').textContent=name(d.Side);$('direction').className='direction '+(d.Side===66?'B':d.Side===80?'P':'wait');$('stake').textContent=r.stake;setSignalRows(d.Signals||[]);$('stats').textContent=`中${r.W}｜掛${r.L}｜和${r.T}｜觀望${r.Skip}`+(r.W+r.L?`｜命中 ${(100*r.W/(r.W+r.L)).toFixed(1)}%`:'');setRows('history',r.history.slice().reverse());$('wallet').textContent=r.wallet;$('pnl').textContent=r.profit;$('pnl').className=r.fund.PNL>0?'pos':r.fund.PNL<0?'neg':'';$('fundname').textContent=meta.menu.find(m=>m.Kind===s.Funds.Kind)?.Name||'';let f=r.fund;$('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${r.position}｜${f.Paused||'進行中'}｜投注量 ${r.turnover}｜鎖利 ${r.locked}｜回撤 ${r.drawdown}`;setRows('ledger',r.ledger.slice().reverse());checkRoundLimit(f,s.Funds.planned);}catch(e){note(e.message)}}
+function home(){try{let s=state.Settings,r=call('home',{Sequence:state.Sequence,Settings:s}),d=r.decision,seq=state.Sequence;const cnt=c=>[...seq].filter(x=>x===c).length;renderStatus(seq.length,d);$('roadPointsMode').textContent=state.ShowPoints?'顯示莊閒':'顯示點數';$('roadPointsMode').setAttribute('aria-pressed',String(!!state.ShowPoints));$('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;for(let i=0;i<5;i++){let b=$('road'+i),height=innerWidth<380?54:innerWidth<850?66:120,cols=Math.max(8,Math.floor(b.clientWidth/(height/6))),svg=svgRoad(r.roads[i],i,cols);svg.style.width=(Math.max(cols,...(r.roads[i]||[]).map(c=>c.C+1))*height/6)+'px';b.replaceChildren(svg);b.scrollLeft=b.scrollWidth}$('combo').textContent=`組合：${state.Combo}｜${s.Keys.length}/${r.count}`;$('direction').textContent=name(d.Side);$('direction').className='direction '+(d.Side===66?'B':d.Side===80?'P':'wait');$('stake').textContent=r.stake;setSignalRows(d.Signals||[]);$('stats').textContent=`中${r.W}｜掛${r.L}｜和${r.T}｜觀望${r.Skip}`+(r.W+r.L?`｜命中 ${(100*r.W/(r.W+r.L)).toFixed(1)}%`:'');setRows('history',r.history.slice().reverse());$('wallet').textContent=r.wallet;$('pnl').textContent=r.profit;$('pnl').className=r.fund.PNL>0?'pos':r.fund.PNL<0?'neg':'';$('fundname').textContent=meta.menu.find(m=>m.Kind===s.Funds.Kind)?.Name||'';let f=r.fund;$('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${r.position}｜${f.Paused||'進行中'}｜投注量 ${r.turnover}｜鎖利 ${r.locked}｜回撤 ${r.drawdown}`;setRows('ledger',r.ledger.slice().reverse());checkRoundLimit(f,s.Funds.planned);}catch(e){note(e.message)}}
 function select(id,opts,value){let x=typeof id==='string'?$(id):id;x.replaceChildren(...opts.map(([v,t])=>{let o=el('option',t);o.value=v;return o}));x.value=String(value??opts[0][0]);return x}
 function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
@@ -44,12 +51,291 @@ function readEditor(){edit.Name=$('edName').value;edit.Kind=$('edKind').value;ed
 function renderEditor(){let p=$('customEditor');p.replaceChildren(el('h2','自訂牌路設計器'));let g=el('div',null,'formgrid');p.append(g);field(g,'策略名稱','edName',edit.Name,'text');let kind=selectLabel(g,'設計方式','edKind',[['sequence','排列自訂'],['geometry','局部圖形（棋盤）'],['board','整盤模板（棋盤）']],edit.Kind);let source=selectLabel(g,'路圖來源','edSource',roadnames.map(x=>[x,x]),edit.Source);source.disabled=edit.Kind!=='sequence';let derived=['大眼仔','小路','曱甴路'].includes(edit.Source),next=selectLabel(g,'下一格方向','edNext',derived?[[82,'紅'],[85,'藍']]:[[66,'莊'],[80,'閒']],edit.Next);if(!next.value)next.selectedIndex=0;let m=el('label','鏡像設定'),ck=el('input');ck.type='checkbox';ck.id='edMirror';ck.checked=edit.Mirror;m.append(ck);g.append(m);kind.onchange=()=>{readEditor();if(edit.Kind!=='sequence'){edit.Source='棋盤路';edit.Next=66;if(edit.Pattern.length!==edit.Cols*6||!/^[BPT?]+$/.test(edit.Pattern)){edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1}}else{edit.Pattern='BPP';edit.Next=66}renderEditor()};source.onchange=()=>{readEditor();edit.Next=['大眼仔','小路','曱甴路'].includes(edit.Source)?82:66;renderEditor()};if(edit.Kind==='sequence')field(g,'成立排列','edPattern',edit.Pattern,'text');else{let col=field(g,'棋盤欄數（1～12）','edCols',edit.Cols);if(edit.Kind==='board'){field(g,'固定起始局（0＝動態）','edStart',edit.Start);field(g,'最少比對格數','edMin',edit.Min)}let tools=el('div',null,'toolbar'),tool=el('select');select(tool,[['B','莊'],['P','閒'],['T','和'],['?','清除'],['target','設定目標格']],'B');let resize=el('button','調整欄數'),clear=el('button','清空棋盤');resize.onclick=()=>{readEditor();let n=Number(col.value);if(!Number.isInteger(n)||n<1||n>12)return note('欄數須1～12');edit.Cols=n;edit.Pattern=edit.Pattern.padEnd(n*6,'?').slice(0,n*6);if(edit.Target>=n*6)edit.Target=-1;renderEditor()};clear.onclick=()=>{readEditor();edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1;renderEditor()};tools.append(tool,resize,clear);p.append(tools);let board=el('div',null,'board');for(let i=0;i<edit.Cols*6;i++){let v=edit.Pattern[i]||'?',b=el('button',i===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0)),(v==='?'?'':v)+(i===edit.Target?' target':''));b.onclick=()=>{let a=[...edit.Pattern];if(tool.value==='target'){if(edit.Kind!=='geometry')return note('整盤不需設定目標格');edit.Target=i;a[i]='?'}else{a[i]=tool.value;if(i===edit.Target&&tool.value!=='?')edit.Target=-1}edit.Pattern=a.join('');[...board.children].forEach((x,j)=>{let v=edit.Pattern[j];x.textContent=j===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0));x.className=(v==='?'?'':v)+(j===edit.Target?' target':'')})};board.append(b)}p.append(board,el('small','左上開始，每欄由上至下；空白＝不限制。'))}let bar=el('div',null,'toolbar'),apply=el('button','儲存策略','primary'),cancel=el('button','取消');cancel.onclick=()=>{$('customEditor').hidden=true;edit=null};apply.onclick=()=>{try{readEditor();let r=clone(edit);delete r._old;if(r.Kind==='board'){r.Next=0;r.Target=-1}call('validateRule',{Rule:r,Settings:draft});let old=draft.Rules.find(x=>x.ID===edit._old);if(old){let k=(old.Source==='棋盤路'?'棋盤幾何':old.Source)+'/'+old.ID;draft.Keys=draft.Keys.filter(x=>x!==k);let nk=(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID;draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).map(x=>x===k?nk:x));draft.Rules=draft.Rules.filter(x=>x.ID!==old.ID)}draft.Rules.push(r);draft.Keys=[...new Set([...draft.Keys,(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID])];category='我的自訂';$('customEditor').hidden=true;edit=null;refreshCatalog()}catch(e){note(e.message)}};bar.append(cancel,apply);p.append(bar)}$('addCustom').onclick=()=>openCustom();
 const chipFields={peak01:[['LockPct','鎖利比例 %'],['LockCount','連續鎖利次數']],cool07:[['CoolLoss','連掛冷卻次數'],['CoolResume','觀察連中恢復'],['RiskScale','風險調節係數']],budget09:[['RoundBudget','單輪預算'],['RoundHands','每輪局數']],consensus10:[['RiskScale','風險調節係數'],['ArmPct','高點啟動 %'],['DrawPct','回撤上限 %'],['ProtectPct','正獲利鎖定 %']],attack20:[['Attack','攻擊倍率（逗號分隔）'],['Retreat','退守倍率（逗號分隔）']],tri28:[['TriLevels','Tri-Power 關數（6或9）']]};let prevKind;
 function commonFields(){return [['Capital','操作金'],['Flat','基本注額'],['TargetPct','停利 (%)'],['StopPct','停損 (%)'],['Min','最低限紅'],['Max','最高限紅'],['planned','局數上限（0不限）']]}
-function fundForm(){let f=draft.Funds;prevKind=f.Kind;select('kind',meta.menu.map(m=>[m.Kind,m.Name]),f.Kind);$('fundDirection').value=f.Direction;let g=$('commonFields');g.replaceChildren();for(let [k,n] of commonFields()){let v=k==='TargetPct'?100*f.Target/f.Capital:k==='StopPct'?100*f.Stop/f.Capital:k==='planned'?f.planned||0:f[k];let inp=field(g,n,'f'+k,v);if(k==='Flat'&&['layer66','equal26','budget09'].includes(f.Kind)||k==='TargetPct'&&f.Kind==='equal26')inp.parentElement.hidden=true}specialForm()}
+function fundForm(){let f=draft.Funds;prevKind=f.Kind;select('kind',meta.menu.map(m=>[m.Kind,m.Name]),f.Kind);$('fundDirection').value=f.Direction;let g=$('commonFields');g.replaceChildren();for(let [k,n] of commonFields()){let v=k==='TargetPct'?100*f.Target/f.Capital:k==='StopPct'?100*f.Stop/f.Capital:k==='planned'?f.planned||0:f[k];let inp=field(g,n,'f'+k,v);if(k==='Flat'&&['layer66','equal26','budget09'].includes(f.Kind)||k==='TargetPct'&&f.Kind==='equal26')inp.parentElement.hidden=true}specialForm();showFundValidation()}
 const readNum=id=>{const x=$(id);if(!x||x.value.trim()===''||!Number.isFinite(Number(x.value)))throw Error('請輸入有效數字');return Number(x.value)},seqList=v=>v.split(/[,/]/).map(x=>x.trim());
 function readCommon(){let f=draft.Funds;let cap=readNum('fCapital');f.Capital=cap;f.Flat=readNum('fFlat');f.Target=Math.floor(cap*readNum('fTargetPct')/100+.5);f.Stop=Math.floor(cap*readNum('fStopPct')/100+.5);f.Min=readNum('fMin');f.Max=readNum('fMax');f.planned=readNum('fplanned');f.Direction=Number($('fundDirection').value)}
 function readSpecial(kind){let f=draft.Funds;if(kind==='layer66'){let custom=$('layerMode').value==='custom';let grid=[];for(let i=0;i<4;i++){let x=$('layerSeq'+i);if(!x){grid.push((f.Grid?.[i]||[]).join(','));continue}grid.push(x.value.trim().replaceAll('/',','))}f.Grid=call('parseGrid',{Sequence:grid.join(';')});f.layerRules=custom?Array.from({length:3},(_,i)=>Object.fromEntries(['winMode','winCount','winTarget','lossMode','lossCount','lossTarget'].map(k=>[k,readNum(k+i)]))):null}if(kind==='loss00'||kind==='win99'){let x=seqList($('sequence').value);f.Sequence=x;f[kind==='loss00'?'LossSequence':'WinSequence']=x}if(kind==='dual27'){f.DualWin=seqList($('dualWin').value);f.DualLoss=seqList($('dualLoss').value)}if(kind==='equal26'){f.EqualMin=readNum('equalMin');f.EqualMax=readNum('equalMax')}for(let [k] of chipFields[kind]||[]){f.Chip[k]=['Attack','Retreat'].includes(k)?$('chip'+k).value:readNum('chip'+k)}if($('autoLock'))f.Chip.AutoLock=readNum('autoLock')}
 function specialForm(){let f=draft.Funds,k=f.Kind,p=$('special');p.replaceChildren();if(k==='layer66'){let custom=!!f.layerRules?.length,wrapper=el('div',null,'panel');let sel=selectLabel(wrapper,'#66 分層配注','layerMode',[['custom','自訂跳層（3層）'],['legacy','舊版相容（4層）']],custom?'custom':'legacy');p.append(wrapper);for(let i=0;i<(custom?3:4);i++){let card=el('article',null,'panel layer');card.append(el('h2','第 '+(i+1)+' 層'));let seq=field(card,'金額序列','layerSeq'+i,(f.Grid?.[i]||[]).join('/'),'text');seq.parentElement.className='seq';if(custom){let r=f.layerRules[i];for(let [key,title,opts] of [['loss','掛牌條件',[[0,'輪掛'],[1,'期掛']]],['win','中獎條件',[[0,'期中'],[1,'連中']]]]){let row=el('div',null,'line'),mode=el('select'),count=el('input'),target=el('select');mode.id=key+'Mode'+i;count.id=key+'Count'+i;target.id=key+'Target'+i;select(mode,opts,r[key+'Mode']);count.type='number';count.value=r[key+'Count'];count.setAttribute('aria-label',title+'次數');select(target,[[0,'不跳'],[1,'跳第一層'],[2,'跳第二層'],[3,'跳第三層']],r[key+'Target']);row.append(el('span',title),mode,count,target);card.append(row)}}p.append(card)}sel.onchange=()=>{let wanted=sel.value;sel.value=custom?'custom':'legacy';try{readSpecial(k);if(wanted==='custom'){if((f.Grid[3]||[]).length){note('第四層仍有舊資料；請先在舊版相容清空第四層');return}f.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}))}else f.layerRules=null;specialForm()}catch(e){note(e.message)}}}else if(k==='loss00'||k==='win99'){let box=el('div',null,'panel');field(box,'倍率序列（逗號分隔）','sequence',(f[k==='loss00'?'LossSequence':'WinSequence']||['1','1','1']).join(','),'text');p.append(box)}else if(k==='dual27'){let box=el('div',null,'panel');field(box,'勝進倍率（逗號分隔）','dualWin',f.DualWin.join(','),'text');field(box,'負追倍率（逗號分隔）','dualLoss',f.DualLoss.join(','),'text');p.append(box)}else if(k==='equal26'){let box=el('div',null,'panel formgrid');field(box,'最低等份','equalMin',f.EqualMin);field(box,'最高等份','equalMax',f.EqualMax);p.append(box)}if(chipFields[k]){let box=el('div',null,'panel formgrid');for(let [key,label] of chipFields[k])field(box,label,'chip'+key,f.Chip[key],['Attack','Retreat'].includes(key)?'text':'number');p.append(box)}if(!['peak01','consensus10','equal26'].includes(k)){let box=el('div',null,'panel');field(box,'週期自動鎖利 %（其餘留在可用金）','autoLock',f.Chip.AutoLock);p.append(box)}$('fundHelp').textContent=k==='layer66'&&f.layerRules?.length?'#66 自訂跳層\n每層最多三關，以 / 分隔總金額；至少啟用兩層。\n期中：累計中獎；連中：連續中獎。期掛：單局未中；輪掛：整個序列均未中。\n中獎回首關；未中進下一關，末關未中回首關。跳層從新層首關開始。\n和退與觀望不計數；原有停止條件仍有效。':call('help',{Kind:k})}
-$('kind').onchange=()=>{try{let next=$('kind').value;readCommon();readSpecial(prevKind);draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);state.Settings=draft;save();page('home')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{draft.Funds=defaultSettings().Funds;fundForm()};
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>page('home'));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};$('export').onclick=()=>{let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({Settings:state.Settings,Theme:state.Theme,Combo:state.Combo},null,2)],{type:'application/json'}));a.download='SkyEye-Web-settings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('import').onchange=async ev=>{let f=ev.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error('檔案過大');let data=JSON.parse(await f.text());if(data.Settings){validate(data.Settings);if(confirm('以備份取代目前設定？不匯入歷史紀錄。')){state.Settings=data.Settings;state.Theme=data.Theme==='light'?'light':'dark';state.Combo=typeof data.Combo==='string'?data.Combo:'已匯入組合'}}else if(data.Funds&&data.Keys){validate(data);if(confirm('匯入 Windows 設定？')){state.Settings=data;state.Combo='已匯入組合'}}else if(typeof data.Sequence==='string')throw Error('本版不再匯入牌局紀錄');else throw Error('不支援的格式');document.body.classList.toggle('light',state.Theme==='light');save();home()}catch(e){note('匯入失敗：'+e.message)}ev.target.value=''};
+let fundValidationTimer;
+function showFundValidation() {
+  clearTimeout(fundValidationTimer);
+  if ($('fund').hidden) return true;
+  const panel = $('fund');
+  for (const label of panel.querySelectorAll('.fund-field-warning')) {
+    label.classList.remove('fund-field-warning');
+    label.querySelector('.fund-warning-detail')?.remove();
+    label.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+  }
+  const summary = $('fundValidation');
+  summary.replaceChildren();
+  const messages = new Map();
+  let blocked = false;
+  function issue(ids, message, stop = false) {
+    blocked ||= stop;
+    if (!messages.has(message)) messages.set(message, new Set());
+    for (const id of ids) if ($(id) && !$(id).closest('[hidden]')) messages.get(message).add(id);
+  }
+  const template = draft;
+  const kind = template.Funds.Kind;
+  const sequenceIds = kind === 'dual27' ? ['dualWin','dualLoss'] :
+    ['loss00','win99'].includes(kind) ? ['sequence'] : [];
+  const specialIds = [...$('special').querySelectorAll('input,select')].map(input => input.id);
+  const fields = ['fCapital','fFlat','fMin','fMax','fStopPct','fTargetPct','fplanned'];
+  try {
+    draft = clone(template);
+    for (const input of panel.querySelectorAll('input[type=number]')) {
+      if (input.closest('[hidden]')) continue;
+      const raw = input.value.trim();
+      if (!raw || !input.validity.valid || !Number.isFinite(Number(raw))) {
+        issue([input.id], '請填入有效數字。', true);
+      }
+    }
+    if (!blocked) {
+      readCommon();
+      const f = draft.Funds;
+      if (f.Capital <= 0) issue(['fCapital'], '操作金必須大於 0。', true);
+      if (f.Min <= 0 || f.Max < f.Min) issue(['fMin','fMax'], '最低限紅必須大於 0，最高限紅須大於或等於最低限紅。', true);
+      if (f.Stop <= 0 || f.Stop > f.Capital) issue(['fStopPct','fCapital'], '停損金額須大於 0 且不得超過操作金。', true);
+      if (f.Target <= 0 && kind !== 'equal26') issue(['fTargetPct'], '停利金額必須大於 0。', true);
+      if (!Number.isInteger(f.planned) || f.planned < 0) issue(['fplanned'], '局數上限請填 0 或正整數。', true);
+      for (const id of sequenceIds) {
+        const values = seqList($(id).value);
+        if (values.some(value => !value || !Number.isFinite(Number(value)) || Number(value) <= 0))
+          issue([id], '倍率請用逗號分隔，每一關都需填入正數。', true);
+      }
+      if (!blocked) {
+        readSpecial(kind);
+        validate(draft);
+        const probe = clone(draft);
+        probe.Funds.Direction ||= 66;
+        const first = call('home',{Sequence:'',Settings:probe});
+        const stake = Number(String(first.stake).replaceAll(',',''));
+        if (stake === 0) {
+          const result = probe.Funds.Direction === 66 ? 'P' : 'B';
+          const next = call('home',{Sequence:result,Settings:probe});
+          const reason = next.fund.Paused || first.fund.Paused;
+          if (/限額|限紅|資金不足|停損不足|預算/.test(reason)) {
+            const associated = /限額|限紅/.test(reason) ? ['fMin','fMax'] :
+              /停損/.test(reason) ? ['fStopPct','fCapital'] : ['fCapital'];
+            issue([...associated,'fFlat',...sequenceIds,...specialIds.filter(id => /layerSeq1|RoundBudget|equalMin|chipAttack/.test(id))],
+              '首注無法配注（'+reason+'）。請調整標示欄位。',true);
+          }
+        }
+        const seq = kind === 'dual27' ? f.DualLoss : kind === 'loss00' ? f.LossSequence : [];
+        let spent = 0, fundsWarning = false, stopWarning = false;
+        for (const [index,multiplier] of seq.entries()) {
+          const amount = Math.round(f.Flat * Number(multiplier));
+          const label = `第 ${index+1} 關需 ${amount.toLocaleString('zh-TW')}`;
+          const input = sequenceIds.at(-1);
+          if (amount > f.Max || amount < f.Min) {
+            const above = amount > f.Max;
+            issue([input,'fFlat',above?'fMax':'fMin'],label+(above?'，超過最高限紅。':'，低於最低限紅。'),index===0);
+          }
+          if (!fundsWarning && spent + amount > f.Capital) {
+            fundsWarning = true;
+            issue([input,'fFlat','fCapital'],label+`，若從首關連輸，只剩 ${Math.max(0,f.Capital-spent).toLocaleString('zh-TW')} 可用。`,index===0);
+          }
+          if (!stopWarning && f.Stop < f.Capital && spent + amount > f.Stop) {
+            stopWarning = true;
+            issue([input,'fFlat','fStopPct','fCapital'],label+'，若從首關連輸，會超過剩餘停損額。',index===0);
+          }
+          spent += amount;
+        }
+        if (kind === 'layer66') for (const [layer, values] of f.Grid.entries()) {
+          for (const [index, value] of (values || []).entries()) {
+            if (value < f.Min || value > f.Max) issue([`layerSeq${layer}`,value < f.Min ? 'fMin' : 'fMax'],
+              `第 ${layer+1} 層第 ${index+1} 關需 ${value.toLocaleString('zh-TW')}，超出限紅範圍。`,layer===0&&index===0);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    const message = String(error.message);
+    const affected = /固定注額/.test(message) ? ['fFlat','fMin','fMax','fStopPct'] :
+      /限額|操作金|停損|停利/.test(message) ? fields.slice(0,-1) :
+      /倍率|序列/.test(message) && sequenceIds.length ? sequenceIds : specialIds;
+    issue(affected,message,true);
+  } finally {
+    draft = template;
+  }
+  const byField = new Map();
+  for (const [message, ids] of messages) {
+    summary.append(el('li', message));
+    for (const id of ids) {
+      if (!byField.has(id)) byField.set(id,[]);
+      byField.get(id).push(message);
+    }
+  }
+  for (const [id, details] of byField) {
+    const input = $(id);
+    const label = input.closest('label') || input.parentElement;
+    label.classList.add('fund-field-warning');
+    input.setAttribute('aria-invalid','true');
+    const detail = el('small', '⚠️ '+details.join(' '), 'fund-warning-detail');
+    label.append(detail);
+  }
+  summary.hidden = !messages.size;
+  $('applyFund').disabled = blocked;
+  return !blocked;
+}
+$('fund').addEventListener('input', () => {
+  clearTimeout(fundValidationTimer);
+  fundValidationTimer = setTimeout(showFundValidation,120);
+});
+
+$('kind').onchange=()=>{try{let next=$('kind').value;readCommon();readSpecial(prevKind);draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);state.Settings=draft;save();page('home')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{draft.Funds=defaultSettings().Funds;fundForm()};
+let roadImage, roadBox, roadStart, roadRows = [], roadRequest = 0;
+const roadCanvas = $('roadPhoto'), roadContext = roadCanvas.getContext('2d', {willReadFrequently: true});
+
+function paintRoadSelection() {
+  roadContext.putImageData(roadImage, 0, 0);
+  roadContext.strokeStyle = '#ffb52b';
+  roadContext.lineWidth = Math.max(2, roadCanvas.width / 300);
+  if (roadBox) roadContext.strokeRect(roadBox.left, roadBox.top, roadBox.right-roadBox.left, roadBox.bottom-roadBox.top);
+  if (roadStart) roadContext.strokeRect(roadStart.x-4, roadStart.y-4, 8, 8);
+}
+
+function showRoadReview() {
+  const counts = ['B','P','T'].map(side => roadRows.filter(r => r.side === side).length);
+  const total = counts.reduce((a,b) => a+b, 0);
+  const expected = Number($('roadExpected').value);
+  const unresolved = roadRows.some(r => r.uncertain);
+  $('roadImportStatus').textContent = roadRows.length
+    ? `可見 ${total} 局｜莊 ${counts[0]}｜閒 ${counts[1]}｜和 ${counts[2]}` +
+      (expected && expected !== total ? `｜⚠️ 平台總局數 ${expected}，相差 ${Math.abs(expected-total)} 局` : '') +
+      (unresolved ? '｜請確認標有 ⚠️ 的格子' : '')
+    : '未讀到牌局。請確認選到完整珠盤路，並填入正確欄數。';
+  $('applyRoadImport').disabled = !total || unresolved;
+}
+
+function scanRoadSelection() {
+  roadRows = [];
+  $('roadReview').replaceChildren();
+  const cols = Number($('roadColumns').value);
+  if (!roadBox || !Number.isInteger(cols) || cols < 1 || cols > 60 ||
+      (roadBox.right-roadBox.left)/cols < 10 || (roadBox.bottom-roadBox.top)/6 < 10) {
+    $('roadImportStatus').textContent = '請框選完整的六列珠盤路，並填寫框內欄數。';
+    $('applyRoadImport').disabled = true;
+    return;
+  }
+  roadRows = SkyEyeRoadImport.scan(roadImage, roadBox, cols);
+  for (const row of roadRows) {
+    const line = el('div', null, 'road-review-row');
+    const title = el('span', `第${row.column}欄第${row.row}列${row.uncertain ? ' ⚠️' : ''}`);
+    const side = el('select');
+    side.setAttribute('aria-label', title.textContent + '結果');
+    for (const [value, label] of [['','空格'],['B','莊'],['P','閒'],['T','和']]) {
+      const option = el('option',label);
+      option.value = value;
+      side.append(option);
+    }
+    side.value = row.side;
+    const point = el('input');
+    point.type = 'number'; point.min = '0'; point.max = '9'; point.inputMode = 'numeric';
+    point.placeholder = '點數';
+    point.setAttribute('aria-label', title.textContent + '點數');
+    point.value = row.point ?? '';
+    const check = el('button','確認');
+    check.hidden = !row.uncertain;
+    check.onclick = () => {
+      row.uncertain = false;
+      title.textContent = `第${row.column}欄第${row.row}列`;
+      check.hidden = true;
+      showRoadReview();
+    };
+    side.onchange = () => { row.side = side.value; showRoadReview(); };
+    point.oninput = () => {
+      row.point = point.value === '' || !point.validity.valid ? null : Number(point.value);
+    };
+    line.append(title, side, point, check);
+    $('roadReview').append(line);
+  }
+  showRoadReview();
+}
+
+async function readRoadFile(event) {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const request = ++roadRequest;
+  roadImage = null; roadStart = null; roadBox = null; roadRows = [];
+  roadCanvas.hidden = true;
+  $('roadReview').replaceChildren();
+  $('applyRoadImport').disabled = true;
+  $('roadExpected').value = '';
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (request !== roadRequest) return;
+    const scale = Math.min(1, 1800 / Math.max(image.width,image.height));
+    roadCanvas.width = Math.round(image.width*scale);
+    roadCanvas.height = Math.round(image.height*scale);
+    roadContext.drawImage(image,0,0,roadCanvas.width,roadCanvas.height);
+    roadImage = roadContext.getImageData(0,0,roadCanvas.width,roadCanvas.height);
+    roadCanvas.hidden = false;
+    $('roadImportStatus').textContent = '請先點珠盤路左上角，再點右下角。';
+  } catch {
+    if (request === roadRequest) $('roadImportStatus').textContent = '讀不到這張圖，請改用 PNG 或 JPEG 截圖。';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+$('openRoadImport').onclick = () => {
+  $('roadImportMode').hidden = !state.Sequence;
+  $('roadImportDialog').showModal();
+};
+$('roadPick').onchange = readRoadFile;
+$('roadCamera').onchange = readRoadFile;
+$('roadColumns').onchange = scanRoadSelection;
+$('roadExpected').oninput = () => { if (roadRows.length) showRoadReview(); };
+roadCanvas.onclick = event => {
+  if (!roadImage) return;
+  const bounds = roadCanvas.getBoundingClientRect();
+  const p = {x: (event.clientX-bounds.left)*roadCanvas.width/bounds.width,
+    y: (event.clientY-bounds.top)*roadCanvas.height/bounds.height};
+  if (!roadStart) {
+    roadStart = p; roadBox = null;
+    scanRoadSelection();
+    $('roadImportStatus').textContent = '已標記第一角，請點對角。';
+  } else {
+    roadBox = {left:Math.min(roadStart.x,p.x),right:Math.max(roadStart.x,p.x),
+      top:Math.min(roadStart.y,p.y),bottom:Math.max(roadStart.y,p.y)};
+    roadStart = null;
+    scanRoadSelection();
+  }
+  paintRoadSelection();
+};
+$('roadImportDialog').addEventListener('close', () => {
+  ++roadRequest;
+  roadImage = null; roadStart = null; roadBox = null; roadRows = [];
+  roadCanvas.hidden = true;
+  roadCanvas.width = roadCanvas.height = 1;
+  $('roadExpected').value = '';
+  $('roadReview').replaceChildren();
+  $('roadImportStatus').textContent = '';
+  $('applyRoadImport').disabled = true;
+});
+$('applyRoadImport').onclick = () => {
+  const entries = roadRows.filter(row => row.side);
+  if (!entries.length || roadRows.some(row => row.uncertain)) return;
+  const incoming = entries.map(row => row.side).join('');
+  const append = state.Sequence && $('roadImportHow').value === 'append';
+  if (append && state.Sequence.endsWith(incoming)) return $('roadImportStatus').textContent='同一段牌局已在末端，請確認匯入內容';
+  if ((append ? state.Sequence.length : 0) + incoming.length > 400) return $('roadImportStatus').textContent='單靴最多 400 局';
+  if (state.Sequence && !append && !confirm('以匯入結果取代目前牌局？')) return;
+  const expected = Number($('roadExpected').value);
+  if (expected && expected !== entries.length && !confirm(`平台填寫 ${expected} 局，本次只匯入可見的 ${entries.length} 局。繼續？`)) return;
+  state.Points = [...(append ? state.Points : []), ...entries.map(row => row.point)];
+  state.Sequence = (append ? state.Sequence : '') + incoming;
+  if (entries.some(row => row.point != null) && state.ShowPoints === undefined) state.ShowPoints = true;
+  $('roadImportDialog').close();
+  save(); home();
+};
+$('roadPointsMode').onclick = () => { state.ShowPoints = !state.ShowPoints; save(); home(); };
+
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>page('home'));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');const field=$('manualPoint');if(!field.validity.valid)return note('點數請輸入 0 到 9 的整數');state.Points.push(field.value===''?null:Number(field.value));field.value='';state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];$('manualPoint').value='';delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};$('export').onclick=()=>{let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({Settings:state.Settings,Theme:state.Theme,Combo:state.Combo},null,2)],{type:'application/json'}));a.download='SkyEye-Web-settings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('import').onchange=async ev=>{let f=ev.target.files[0];if(!f)return;try{if(f.size>5e6)throw Error('檔案過大');let data=JSON.parse(await f.text());if(data.Settings){validate(data.Settings);if(confirm('以備份取代目前設定？不匯入歷史紀錄。')){state.Settings=data.Settings;state.Theme=data.Theme==='light'?'light':'dark';state.Combo=typeof data.Combo==='string'?data.Combo:'已匯入組合'}}else if(data.Funds&&data.Keys){validate(data);if(confirm('匯入 Windows 設定？')){state.Settings=data;state.Combo='已匯入組合'}}else if(typeof data.Sequence==='string')throw Error('本版不再匯入牌局紀錄');else throw Error('不支援的格式');document.body.classList.toggle('light',state.Theme==='light');save();home()}catch(e){note('匯入失敗：'+e.message)}ev.target.value=''};
 document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;home();save();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home()},120)});if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>note('離線快取未啟用'));
 })().catch(e=>{document.getElementById('loading').textContent=e.message;console.error(e)});
