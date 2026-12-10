@@ -253,7 +253,31 @@ function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/
   n('text',{x,y:y+3.4,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff',opacity}).textContent=name(c.V);
 }if(c.Ties){n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:'#37a97b','stroke-width':2});if(c.Ties>1)n('text',{x:x+4,y:y-3,'font-size':8,fill:'var(--text)'}).textContent=c.Ties}}return svg}
 function setRows(id,lines){let box=$(id);box.replaceChildren(...(lines.length?lines:['—']).map(t=>el('div',t,'row')))}
-function setSignalRows(signals){const box=$('signals');if(!signals.length){setRows('signals',['等待新牌路']);return}box.replaceChildren(...signals.map(v=>{const row=el('div',null,'row'),label=el('span',v.Name?`${v.Source}・${v.Name}`:v.Source,'signal-label'),direction=el('span',`→ ${name(v.Side)}`,'signal-direction');label.title=label.textContent;row.append(label,direction);return row}))}
+function setSignalRows(signals) {
+  const box=$('signals');
+  if(!signals.length){setRows('signals',['等待新牌路']);return;}
+  const sides=[80,66];
+  const columns=sides.map(side=>signals.filter(vote=>vote.Side===side));
+  const rowCount=Math.max(3,...columns.map(column=>column.length));
+  const rows=Array.from({length:rowCount},(_,index)=>{
+    const row=el('div',null,'row signal-row');
+    columns.forEach((column,sideIndex)=>{
+      const vote=column[index];
+      const cell=el('div',null,'signal-cell');
+      if(vote){
+        const label=el('span',vote.Name?`${vote.Source}・${vote.Name}`:vote.Source,'signal-label');
+        label.title=label.textContent;
+        cell.append(label);
+        cell.setAttribute('aria-label',label.textContent+' → '+name(sides[sideIndex]));
+      }
+      if(index===0)cell.append(el('span',`→ ${name(sides[sideIndex])}`,'signal-direction'));
+      row.append(cell);
+    });
+    return row;
+  });
+  box.replaceChildren(...rows);
+  box.scrollTop=0;
+}
 let warnedRoundLimit=0;
 function checkRoundLimit(f,planned){const limit=Number(planned)||0;if(limit<=0||f.W+f.L<limit){warnedRoundLimit=0;return}if(warnedRoundLimit!==limit){warnedRoundLimit=limit;alert('警示：局數已達上限（'+limit+' 局）')}}
 function renderStatus(rounds, decision, reason){
@@ -329,6 +353,7 @@ async function home(){
   wait.textContent='—';
   $('actualDirection').textContent='';
   $('treasureDirection').hidden=$('treasureQuote').hidden=true;
+  $('treasureContext').textContent='';
   try {
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
@@ -367,8 +392,10 @@ async function home(){
     const amounts=renderTreasureSignal(seq,state.Pairs,displayQuote,settings);
     renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
-    $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
-    $('sideObservation').textContent=options.treasures?sideObservation(seq,state.Pairs):'';
+    $('treasureContext').textContent=[
+      pairRecent.some(value=>value>0)?pairRank(pairRecent):'',
+      options.treasures?sideObservation(seq,state.Pairs):''
+    ].filter(Boolean).join('｜');
     for(let i=0;i<5;i++){
       const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
       const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
@@ -377,7 +404,6 @@ async function home(){
       board.replaceChildren(svg);
       board.scrollLeft=board.scrollWidth;
     }
-    $('combo').textContent=`組合：${state.Combo}｜${settings.Keys.length}/${r.count}`;
     setSignalRows(current.votes);
     const {history,ledger}=settledRows(quote.Rows,tieReplay?.settlements);
     $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
