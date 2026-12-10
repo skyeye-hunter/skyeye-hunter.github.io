@@ -158,20 +158,21 @@ function treasureQuote(signal, quote, config) {
   const amounts={tie:0,bankerPair:0,playerPair:0};
   const fund=quote.State;
   if(fund.Paused) return amounts;
-  const pending=Number(quote.Stake.replaceAll(',',''))*100;
+  const pending=Number(quote.Stake.replaceAll(',',''));
   const profit=Math.max(0,fund.PNL-fund.Locked);
   let room=Math.max(0,Math.floor(Math.min(
     profit, config.Capital*100+fund.PNL-fund.Locked,config.Stop*100+fund.PNL
-  )/100-pending/100));
-  const roundStake=limit=>Math.floor(Math.min(limit,config.Max)/100)*100;
+  )/100-pending));
+  const [min,max]=fund.PNL>config.Capital*80?[150,3000]:[50,1000];
+  const roundStake=limit=>Math.floor(Math.min(limit,max)/100)*100;
   const exactProfit=fund.PNL===100000;
-  if(signal.tie && !(quote.ActualSide===84 && pending>0)) {
-    const stake=roundStake(Math.min(exactProfit?50:profit/1000,room));
-    if(stake>=config.Min) {amounts.tie=stake;room-=stake;}
+  if(signal.tie && (quote.ActualSide===66 || quote.ActualSide===80) && pending>0) {
+    const stake=roundStake(Math.min(exactProfit?50:profit/1000,room,pending));
+    if(stake>=min) {amounts.tie=stake;room-=stake;}
   }
   if(signal.pair) {
     const stake=roundStake(Math.min(exactProfit?20:profit/2500,room/2));
-    if(stake>=config.Min) amounts.bankerPair=amounts.playerPair=stake;
+    if(stake>=min) amounts.bankerPair=amounts.playerPair=stake;
   }
   return amounts;
 }
@@ -181,7 +182,7 @@ function settleTieBets(sequence,config,quote,fundStateAt) {
   let mainPNL=0, tiePNL=0, turnover=0, peak=0, drawdown=0;
   for(const [index,row] of (quote.Rows||[]).entries()){
     const prefix=sequence.slice(0,index);
-    if(index>=16 && !(row.Side===84 && row.Stake>0) &&
+    if(index>=16 && row.Stake>0 && (row.Side===66 || row.Side===80) &&
        treasurePatterns([...prefix].map(result=>result==='T')).length){
       const fundState=fundStateAt(prefix);
       const opening={Stake:String(row.Stake),ActualSide:row.Side,
