@@ -132,7 +132,9 @@ const SkyEyeVotes = (() => {
       }
       const settled=trace(sequence,options,graphicVote,rows);
       if (rounds.every((round,n)=>round.Side===settled[n].Side)) {
-        return {rounds:settled,fund};
+        return {rounds:settled,fund,settingsAt:length=>settlementSettings(
+          sequence.slice(0,length),settled.slice(0,length+1),settings
+        )};
       }
       rounds=settled;
     }
