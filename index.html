@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20261210-v114"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261210-v114"></script><script defer src="app.js?v=20261210-v114"></script></head><body><section class="home-license" id="homeLicense" aria-labelledby="homeLicenseHeading">
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20261210-v114"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261210-v114"></script><script defer src="strategy-votes.js?v=20261210-v115"></script><script defer src="app.js?v=20261210-v115"></script></head><body><section class="home-license" id="homeLicense" aria-labelledby="homeLicenseHeading">
   <div class="home-license-card">
     <img src="icon-192.png" alt="" width="72" height="72">
     <h1 id="homeLicenseHeading">天眼獵手</h1>
@@ -15,15 +15,22 @@
 <label><input type="checkbox" id="patternGraphics">圖形判斷</label>
 <label><input type="checkbox" id="patternMajority">三株路・多數法</label>
 <label><input type="checkbox" id="patternFirst">三株路・首顆法</label>
+<label><input type="checkbox" id="patternReverse">三株路・本欄首顆反打</label>
+<label><input type="checkbox" id="patternTriPower">Tri-Power</label>
+<label><input type="checkbox" id="patternOperator">天眼 操盤手</label>
 <label><input type="checkbox" id="patternTreasures">三寶訊號</label>
 </div><details class="panel strategy-help" id="strategyHelp">
   <summary>策略說明</summary>
   <dl>
     <dt>圖形判斷</dt><dd>依已勾選的牌路圖形判斷莊閒方向。</dd>
     <dt>三株路・多數法</dt><dd>每組三顆，取上一組的多數方向。和局不占格。</dd>
-    <dt>三株路・首顆法</dt><dd>取上一組首顆的方向。兩種三株路同時勾選時，同方向才出三株路訊號。</dd>
+    <dt>三株路・首顆法</dt><dd>取上一組首顆的方向。多數法與首顆法各投一票。</dd>
+    <dt>三株路・本欄首顆反打</dt><dd>首顆先看，第二顆推反向。第二顆中就停，錯則第三顆再推一次。</dd>
+    <dt>Tri-Power</dt><dd>順打開始，連錯兩次切換順反。切換後第一個非和局若又錯，立即切回。</dd>
+    <dt>天眼 操盤手</dt><dd>只有莊或閒其中一方的三路問路全紅時投一票。</dd>
     <dt>三寶訊號</dt><dd>滿 16 局後判讀下一格。和局看缺角與階梯；遇到和局無對，後三局符合棋盤位置才提示對子。</dd>
   </dl>
+  <p>已勾選且符合條件的莊閒策略各投一票。依牌路配注時，平票或零票觀望。</p>
 </details><div class="pagehead"><h2>天眼獵手｜牌路策略管理</h2><button id="comboMenu">組合選單 ▾</button></div><div id="combos" class="panel" hidden><div class="toolbar"><select id="preset"></select><button id="loadPreset">載入</button><button id="savePreset">儲存組合</button><button id="deletePreset">刪除組合</button></div></div><details id="graphicSettings" class="panel"><summary>圖形判斷設定</summary><div class="formgrid"><label>衝突處理<select id="mode"></select></label><label>破路處理<select id="retry"><option value="0">破路放棄</option><option value="1">破路綜合五路續押</option></select></label><div id="retryFields" class="formgrid" hidden><label>最低推薦占比 (%)<input id="threshold" type="number" min="51" max="100"></label><label>最多續押回數<input id="maxRetry" type="number" min="1" max="10"></label></div></div><div class="toolbar"><span id="selection"></span><button id="all">全部選取</button><button id="none">全部取消</button><button id="categoryAll">本類全選</button><button id="categoryNone">本類取消</button><button id="addCustom">＋ 自訂策略</button></div><div id="customEditor" class="panel" hidden></div><div class="strategybody"><div id="categories"></div><div id="cards" class="cards"></div></div></details><details class="panel backup"><summary>設定備份</summary><div class="toolbar"><button id="export">匯出設定</button><label class="button">匯入 Web／Windows 設定<input type="file" id="import" accept=".json,application/json" hidden></label></div><small>僅保存設定，不包含牌局或歷史紀錄。</small></details><div class="footerbuttons"><button data-back>取消返回</button><button id="applyStrategy" class="primary">套用並返回</button></div></section><section id="fund" class="page" hidden><h2>天眼獵手｜籌碼設定</h2><div class="panel"><div class="formgrid"><label>籌碼法<select id="kind"></select></label><label>方向<select id="fundDirection"><option value="0">依牌路</option><option value="66">固定莊</option><option value="80">固定閒</option><option value="84">固定和</option></select></label></div><div id="commonFields" class="formgrid common"></div></div><div id="special"></div><details class="panel"><summary>使用說明</summary><p id="fundHelp" style="white-space:pre-line"></p></details><ul id="fundValidation" role="status" hidden></ul><div class="footerbuttons"><button id="resetFund">恢復預設</button><button data-back>取消返回</button><button class="primary" id="applyFund">套用設定</button></div></section></main>
 <dialog id="roadImportDialog" aria-labelledby="roadImportHeading">
   <form method="dialog" class="road-dialog-head"><h2 id="roadImportHeading">匯入珠盤路</h2><button>關閉</button></form>

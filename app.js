@@ -5,7 +5,7 @@ await window.skyeyeLicenseReady;
 const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x},clone=x=>JSON.parse(JSON.stringify(x)),name=v=>({66:'莊',80:'閒',84:'和',82:'紅',85:'藍'}[v]||'觀望');let timer;
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
-const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'),defaultSettings=()=>{const s=clone(meta.settings);s.Funds.planned=0;s.PatternOptions={graphics:false,majority:true,first:true,treasures:true};return s},KEY='skyeye.native.v011';let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:'全部路型研究'},draft,category='大路',catalog,edit=null;
+const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'),defaultSettings=()=>{const s=clone(meta.settings);s.Funds.planned=0;s.PatternOptions={graphics:true,majority:true,first:true,reverse:false,triPower:true,operator:true,treasures:true};return s},KEY='skyeye.native.v011';let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:'全部路型研究'},draft,category='大路',catalog,edit=null;
 function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||defaultSettings().Funds.DualWin;s.Funds.DualLoss=s.Funds.DualLoss||defaultSettings().Funds.DualLoss;if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=defaultSettings().Funds.Chip;return s}
 function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
 try{const raw=localStorage.getItem(KEY);if(raw){let x=JSON.parse(raw);if(!/^[BPT]{0,400}$/.test(x.Sequence))throw Error('牌局資料錯誤');validate(x.Settings);state={...state,...x};delete state.Archives}}catch(e){note('舊資料無法讀取：'+e.message)}normalize(state.Settings);
@@ -28,11 +28,7 @@ document.querySelectorAll('[data-pair]').forEach(button => {
   button.onclick = () => { pendingPairs ^= Number(button.dataset.pair); renderPairInput(); };
 });
 function patternOptions(settings) {
-  return {graphics:true, majority:false, first:false, treasures:false, ...settings.PatternOptions};
-}
-function voteShare(banker,player,three) {
-  banker += Number(three===66); player += Number(three===80);
-  return banker+player ? 100*Math.max(banker,player)/(banker+player) : 0;
+  return {graphics:true, majority:false, first:false, reverse:false, triPower:false, operator:false, treasures:false, ...settings.PatternOptions};
 }
 function pairRank(pairs) {
   const count = bit => pairs.filter(value => value !== null && (value & bit)).length;
@@ -186,7 +182,7 @@ function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/
   n('text',{x,y:y+3.4,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff',opacity}).textContent=name(c.V);
 }if(c.Ties){n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:'#37a97b','stroke-width':2});if(c.Ties>1)n('text',{x:x+4,y:y-3,'font-size':8,fill:'var(--text)'}).textContent=c.Ties}}return svg}
 function setRows(id,lines){let box=$(id);box.replaceChildren(...(lines.length?lines:['—']).map(t=>el('div',t,'row')))}
-function setSignalRows(signals){const box=$('signals');if(!signals.length){setRows('signals',['等待新牌路']);return}box.replaceChildren(...signals.map(v=>{const row=el('div',null,'row'),label=el('span',`${v.Source}・${v.Name}`,'signal-label'),direction=el('span',`→ ${name(v.Side)}`,'signal-direction');label.title=label.textContent;row.append(label,direction);return row}))}
+function setSignalRows(signals){const box=$('signals');if(!signals.length){setRows('signals',['等待新牌路']);return}box.replaceChildren(...signals.map(v=>{const row=el('div',null,'row'),label=el('span',v.Name?`${v.Source}・${v.Name}`:v.Source,'signal-label'),direction=el('span',`→ ${name(v.Side)}`,'signal-direction');label.title=label.textContent;row.append(label,direction);return row}))}
 let warnedRoundLimit=0;
 function checkRoundLimit(f,planned){const limit=Number(planned)||0;if(limit<=0||f.W+f.L<limit){warnedRoundLimit=0;return}if(warnedRoundLimit!==limit){warnedRoundLimit=limit;alert('警示：局數已達上限（'+limit+' 局）')}}
 function renderStatus(rounds, decision, reason){
@@ -234,6 +230,25 @@ function settledRows(rows) {
 }
 
 let quoteGeneration=0;
+let voteCache={settings:null, sequence:'', rows:[], graphics:new Map()};
+
+async function graphForecasts(sequence,settings,generation){
+  const cache=voteCache.graphics, directions=[];
+  for (let i=0;i<=sequence.length;i++){
+    const prefix=sequence.slice(0,i);
+    if(!cache.has(prefix)){
+      if(cache.size>=500)cache.delete(cache.keys().next().value);
+      cache.set(prefix,call('home',{Sequence:prefix,Settings:settings}).decision.Side);
+    }
+    directions.push(cache.get(prefix));
+    if(i>0 && i%12===0){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(generation!==quoteGeneration || $('home').hidden)return null;
+    }
+  }
+  return i=>directions[i];
+}
+
 async function home(){
   const generation=++quoteGeneration;
   const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
@@ -243,13 +258,21 @@ async function home(){
   try {
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
-    const r=call('home',{Sequence:seq,Settings:settings}), d=r.decision;
-    const quote=JSON.parse(window.skyeyeFundCall(JSON.stringify({Sequence:seq,Settings:settings})));
-    if(quote.error) throw Error(quote.error);
-    const three=quote.ThreeSide, f=quote.State;
-    const banker=options.graphics?d.B:0, player=options.graphics?d.P:0;
-    const share=options.graphics&&!options.majority&&!options.first?d.Share:voteShare(banker,player,three);
-    renderStatus(seq.length,{Side:quote.PatternSide,B:banker+(three===66),P:player+(three===80),Share:share},quote.Reason);
+    const r=call('home',{Sequence:seq,Settings:settings});
+    if(voteCache.settings!==settings)voteCache={settings,sequence:'',rows:[],graphics:new Map()};
+    const graphicVote=options.graphics?await graphForecasts(seq,settings,generation):()=>0;
+    if(!graphicVote || generation!==quoteGeneration || $('home').hidden)return;
+    const common=voteCache.sequence.length<=seq.length && seq.startsWith(voteCache.sequence);
+    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>{
+      const result=JSON.parse(window.skyeyeFundCall(JSON.stringify({Sequence:seq,Settings})));
+      if(result.error)throw Error(result.error);
+      return result;
+    },common?voteCache.rows:null);
+    const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
+    voteCache.sequence=seq;
+    voteCache.rows=quote.Rows||[];
+    const reason=current.B && current.B===current.P?'平票觀望':'';
+    renderStatus(seq.length,current,reason);
     $('actualDirection').textContent=quote.Stake==='0' && quote.ActualSide
       ? f.Paused || '未達配注條件'
       : settings.Funds.Direction?'固定 '+name(quote.ActualSide):quote.Stake==='0'?'':'配注 '+name(quote.ActualSide);
@@ -271,9 +294,7 @@ async function home(){
       board.scrollLeft=board.scrollWidth;
     }
     $('combo').textContent=`組合：${state.Combo}｜${settings.Keys.length}/${r.count}`;
-    const signals=options.graphics?[...(d.Signals||[])]:[];
-    if(three) signals.push({Source:'三株路',Name:'方向',Side:three});
-    setSignalRows(signals);
+    setSignalRows(current.votes);
     const {history,ledger}=settledRows(quote.Rows);
     $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
     setRows('history',history);
@@ -297,10 +318,14 @@ function select(id,opts,value){let x=typeof id==='string'?$(id):id;x.replaceChil
 function updatePatternView() {
   $('graphicSettings').hidden=!$('patternGraphics').checked;
 }
-for (const id of ['patternGraphics','patternMajority','patternFirst','patternTreasures'])
-  $(id).addEventListener('change',updatePatternView);
-function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){$('strategyHelp').open=false;$('graphicSettings').open=false;const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;$('patternTreasures').checked=options.treasures;updatePatternView();category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
-function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions={graphics:$('patternGraphics').checked,majority:$('patternMajority').checked,first:$('patternFirst').checked,treasures:$('patternTreasures').checked};draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
+function showPatternOptions(settings) {
+  const options=patternOptions(settings);
+  for (const [key,id] of SkyEyeVotes.strategies) $(id).checked=options[key];
+  updatePatternView();
+}
+$('patternGraphics').addEventListener('change',updatePatternView);
+function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){$('strategyHelp').open=false;$('graphicSettings').open=false;showPatternOptions(draft);category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
+function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key,id])=>[key,$(id).checked]));draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});renderStrategy()}
 function cardVisual(c){let cells=c.Cells||[],cols=c.Cols||1,rows=c.Rows||1;if(!cells.length){let seq=c.Sequence||'';if(c.Kind===6){cells=[...seq].map((v,i)=>({C:Math.floor(i/3),R:i%3,V:v.charCodeAt(0)}));cols=Math.ceil(seq.length/3);rows=3}else{let col=0,row=0,prev='',arr=[...seq,...(c.Next?[String.fromCharCode(c.Next)]:[])];cells=arr.map((v,i)=>{if(i&&v===prev)row++;else if(i){col++;row=0}prev=v;return{C:col,R:row,V:v.charCodeAt(0),Future:i===arr.length-1&&!!c.Next}});cols=col+1;rows=Math.max(1,...cells.map(v=>v.R+1))}}return svgRoad(cells,c.Kind===4?4:c.Kind===3?3:c.Kind===5?0:1,cols,rows,true)}
 function strategyGroups(cards) {
@@ -343,7 +368,7 @@ variantsRow.append(...variants);
 box.append(el('strong',group.name),variantsRow);
 return box}));let old=$('preset').value;let opts=[...catalog.presets.map((p,i)=>['b'+i,p.Name]),['random','我幫你搭配'],...draft.Custom.map((p,i)=>['s'+i,p.Name])];select('preset',opts,opts.some(x=>x[0]===old)?old:opts[0][0])}
 function choose(all,on){let list=catalog.cards.filter(x=>all||x.rule.Category===category).map(x=>x.rule.Key);draft.Keys=on?[...new Set([...draft.Keys,...list])]:draft.Keys.filter(x=>!list.includes(x));renderStrategy()}
-$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){const o=patternOptions(p);$('patternGraphics').checked=o.graphics;$('patternMajority').checked=o.majority;$('patternFirst').checked=o.first;$('patternTreasures').checked=o.treasures;updatePatternView()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions)});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{readPolicy();validate(draft);state.Combo=draft._combo||'已儲存組合';delete draft._combo;state.Settings=draft;save();page('home')}catch(e){note(e.message)}};
+$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){showPatternOptions(p)}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions)});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{readPolicy();validate(draft);state.Combo=draft._combo||'已儲存組合';delete draft._combo;state.Settings=draft;save();page('home')}catch(e){note(e.message)}};
 function field(container,label,id,val,type='number'){let l=el('label',label),x=el('input');x.id=id;x.type=type;x.value=val??'';if(type==='number')x.step='any';l.append(x);container.append(l);return x}
 function selectLabel(container,label,id,opts,val){let l=el('label',label),x=el('select');x.id=id;select(x,opts,val);l.append(x);container.append(l);return x}
 function openCustom(item,copyMode=false){edit=clone(item||{ID:'X'+Date.now(),Name:'我的牌路',Source:'大路',Kind:'sequence',Pattern:'BPP',Next:66,Mirror:true,Cols:8,Target:-1,Start:0,Min:3});edit._old=copyMode?'':item?.ID||'';renderEditor();$('customEditor').hidden=false;$('customEditor').scrollIntoView({block:'start'})}
