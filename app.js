@@ -171,23 +171,32 @@ function treasureQuote(signal, quote, config) {
   return amounts;
 }
 
+function renderRoundAmount(quote, amounts, fixedDirection) {
+  const main = Number(quote.Stake.replaceAll(',', ''));
+  const total = main + amounts.tie + amounts.bankerPair + amounts.playerPair;
+  const parts = [];
+  if (main) parts.push((fixedDirection ? '固定 ' : '') + name(quote.ActualSide) + ' ' + formatUnits.format(main));
+  for (const [label, amount] of [['和', amounts.tie], ['莊對', amounts.bankerPair], ['閒對', amounts.playerPair]]) {
+    if (amount) parts.push(label + ' ' + formatUnits.format(amount));
+  }
+  $('stake').textContent = formatUnits.format(total);
+  $('actualDirection').textContent = total
+    ? parts.join('｜')
+    : quote.ActualSide ? quote.State.Paused || '未達配注條件' : '';
+}
+
 function renderTreasureSignal(sequence,pairs,quote,settings) {
   const ball=$('treasureDirection'), details=$('treasureQuote');
   const {tie,pair,tiePatterns,pairPatterns}=patternOptions(settings).treasures ? treasureSignal(sequence,pairs) : {};
-  ball.hidden=details.hidden=!tie&&!pair;
-  if(ball.hidden) {ball.textContent='';details.textContent='';return;}
-  ball.textContent=tie&&pair?'三寶':tie?'和':'對子';
-  ball.classList.toggle('treasure-ball-compact',pair);
   const amounts=treasureQuote({tie,pair},quote,settings.Funds);
-  const values=[];
-  if(tie) values.push(amounts.tie?'和 '+formatUnits.format(amounts.tie):'和 僅訊號');
-  if(pair) values.push(amounts.bankerPair
-    ? '莊對 '+formatUnits.format(amounts.bankerPair)+'｜閒對 '+formatUnits.format(amounts.playerPair)
-    : '對子 僅訊號');
+  ball.hidden=details.hidden=!tie&&!pair;
+  ball.textContent=tie&&pair?'三寶':tie?'和':pair?'對子':'';
+  ball.classList.toggle('treasure-ball-compact',Boolean(pair));
   const reasons=[];
-  if(tie) reasons.push('和・'+tiePatterns.join('、'));
-  if(pair) reasons.push('對子・'+pairPatterns.join('、'));
-  details.textContent='棋盤路｜'+reasons.join('｜')+'　配注試算｜'+values.join('｜');
+  if(tie) reasons.push('和・'+tiePatterns.join('、')+(amounts.tie||quote.ActualSide===84&&quote.Stake!=='0'?'':'（僅訊號）'));
+  if(pair) reasons.push('對子・'+pairPatterns.join('、')+(amounts.bankerPair?'':'（僅訊號）'));
+  details.textContent=reasons.length?'棋盤路｜'+reasons.join('｜'):'';
+  return amounts;
 }
 
 function treasureObservationAge(sequence,pairs) {
@@ -284,6 +293,7 @@ async function home(){
   const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
   const wait=$('stake');
   wait.textContent='—';
+  $('actualDirection').textContent='';
   $('treasureDirection').hidden=$('treasureQuote').hidden=true;
   try {
     await loadFundCore();
@@ -303,13 +313,10 @@ async function home(){
     voteCache.rows=quote.Rows||[];
     const reason=current.B && current.B===current.P?'平票觀望':'';
     renderStatus(seq.length,current,reason);
-    $('actualDirection').textContent=quote.Stake==='0' && quote.ActualSide
-      ? f.Paused || '未達配注條件'
-      : settings.Funds.Direction?'固定 '+name(quote.ActualSide):quote.Stake==='0'?'':'配注 '+name(quote.ActualSide);
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
-    wait.textContent=quote.Stake;
-    renderTreasureSignal(seq,state.Pairs,quote,settings);
+    const amounts=renderTreasureSignal(seq,state.Pairs,quote,settings);
+    renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
     $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
     $('sideObservation').textContent=options.treasures?sideObservation(seq,state.Pairs):'';
