@@ -6,15 +6,37 @@ const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.create
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
 const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='棋盤路＋三路組合';
+const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
+const multiplierPrecision=24;
+const multiplierScale=10n**BigInt(multiplierPrecision);
+
 function defaultSettings(){
   const s=clone(meta.settings);
-  s.Funds.planned=0;
+  s.Mode='observe';
+  s.Retry.Enabled=false;
+  const capital=20000;
+  const dualLoss=['1','2','4','8','16','32'];
+  Object.assign(s.Funds,{
+    Kind:'dual27',
+    Direction:0,
+    Capital:capital,
+    Flat:automaticBaseQuote('dual27',capital,dualLoss).base,
+    ManualFlat:s.Funds.Flat,
+    Target:capital/2,
+    Stop:capital,
+    Min:100,
+    Max:10000,
+    planned:0,
+    DualWin:['1','1','2','4','2','4','8','4','8','16','8','16','32'],
+    DualLoss:dualLoss
+  });
+  s.Funds.Chip.AutoLock=0;
   s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,true]));
   s.Keys=s.Keys.filter(key=>key.startsWith('棋盤幾何/')||key.startsWith('三路組合/'));
   return s;
 }
 let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
-function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||defaultSettings().Funds.DualWin;s.Funds.DualLoss=s.Funds.DualLoss||defaultSettings().Funds.DualLoss;if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=defaultSettings().Funds.Chip;return s}
+function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||clone(meta.settings.Funds.DualWin);s.Funds.DualLoss=s.Funds.DualLoss||clone(meta.settings.Funds.DualLoss);if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=clone(meta.settings.Funds.Chip);return s}
 function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
 try{const raw=localStorage.getItem(KEY);if(raw){let x=JSON.parse(raw);if(!/^[BPT]{0,400}$/.test(x.Sequence))throw Error('牌局資料錯誤');validate(x.Settings);state={...state,...x};delete state.Archives}}catch(e){note('舊資料無法讀取：'+e.message)}normalize(state.Settings);
 try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局；不再保留封存紀錄。')}}}catch(e){note('舊網頁資料未移轉')}
@@ -390,11 +412,8 @@ const readNum=id=>{
   return Number(x.value);
 };
 const seqList=value=>value.split(/[,/]/).map(part=>part.trim());
-const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
 const automaticBaseKind=kind=>kind==='win99'||Object.hasOwn(lossMultiplierField,kind);
 const manualBaseHidden=kind=>['layer66','equal26','budget09'].includes(kind);
-const multiplierPrecision=24;
-const multiplierScale=10n**BigInt(multiplierPrecision);
 
 function scaledMultiplier(value){
   if(!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(value)||value.length>multiplierPrecision)return null;
