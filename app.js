@@ -332,8 +332,6 @@ async function home(){
     const pairRecent=state.Pairs.slice(-16);
     $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
     $('sideObservation').textContent=options.treasures?sideObservation(seq,state.Pairs):'';
-    const cnt=c=>[...seq].filter(x=>x===c).length;
-    $('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;
     for(let i=0;i<5;i++){
       const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
       const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
