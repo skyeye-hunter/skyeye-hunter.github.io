@@ -1,5 +1,7 @@
 'use strict';
 (async()=>{
+if (!window.skyeyeLicenseReady) return;
+await window.skyeyeLicenseReady;
 const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x},clone=x=>JSON.parse(JSON.stringify(x)),name=v=>({66:'莊',80:'閒',84:'和',82:'紅',85:'藍'}[v]||'觀望');let timer;
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
@@ -687,5 +689,5 @@ factoryReset.addEventListener('click',event=>{
   if(saved)note('已恢復原廠設定');
 });
 factoryReset.hidden=false;
-document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;home();save();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home()},120)});if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>note('離線快取未啟用'));
+document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;home();save();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home()},120)});
 })().catch(e=>{document.getElementById('loading').textContent=e.message;console.error(e)});
