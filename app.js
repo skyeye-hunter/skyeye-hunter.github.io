@@ -163,21 +163,14 @@ function treasureQuote(signal, quote, config) {
   let room=Math.max(0,Math.floor(Math.min(
     profit, config.Capital*100+fund.PNL-fund.Locked,config.Stop*100+fund.PNL
   )/100-pending/100));
-  // The side-bet amounts at exactly 1,000 profit are explicit.
-  if(fund.PNL===100000) {
-    if(signal.tie && !(quote.ActualSide===84 && pending>0) && room>=50) {
-      amounts.tie=50;
-      room-=50;
-    }
-    if(signal.pair && room>=40) amounts.bankerPair=amounts.playerPair=20;
-    return amounts;
-  }
+  const roundStake=limit=>Math.floor(Math.min(limit,config.Max)/100)*100;
+  const exactProfit=fund.PNL===100000;
   if(signal.tie && !(quote.ActualSide===84 && pending>0)) {
-    const stake=Math.min(Math.floor(profit/1000),config.Max,room);
+    const stake=roundStake(Math.min(exactProfit?50:profit/1000,room));
     if(stake>=config.Min) {amounts.tie=stake;room-=stake;}
   }
   if(signal.pair) {
-    const stake=Math.min(Math.floor(profit/2500),config.Max,Math.floor(room/2));
+    const stake=roundStake(Math.min(exactProfit?20:profit/2500,room/2));
     if(stake>=config.Min) amounts.bankerPair=amounts.playerPair=stake;
   }
   return amounts;
