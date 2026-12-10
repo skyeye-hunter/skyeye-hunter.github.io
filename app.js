@@ -5,7 +5,15 @@ await window.skyeyeLicenseReady;
 const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x},clone=x=>JSON.parse(JSON.stringify(x)),name=v=>({66:'莊',80:'閒',84:'和',82:'紅',85:'藍'}[v]||'觀望');let timer;
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
-const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'),defaultSettings=()=>{const s=clone(meta.settings);s.Funds.planned=0;s.PatternOptions={graphics:true,majority:true,first:true,reverse:false,triPower:true,operator:true,treasures:true};return s},KEY='skyeye.native.v011';let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:'全部路型研究'},draft,category='大路',catalog,edit=null;
+const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='棋盤路＋三路組合';
+function defaultSettings(){
+  const s=clone(meta.settings);
+  s.Funds.planned=0;
+  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,true]));
+  s.Keys=s.Keys.filter(key=>key.startsWith('棋盤幾何/')||key.startsWith('三路組合/'));
+  return s;
+}
+let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
 function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||defaultSettings().Funds.DualWin;s.Funds.DualLoss=s.Funds.DualLoss||defaultSettings().Funds.DualLoss;if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=defaultSettings().Funds.Chip;return s}
 function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
 try{const raw=localStorage.getItem(KEY);if(raw){let x=JSON.parse(raw);if(!/^[BPT]{0,400}$/.test(x.Sequence))throw Error('牌局資料錯誤');validate(x.Settings);state={...state,...x};delete state.Archives}}catch(e){note('舊資料無法讀取：'+e.message)}normalize(state.Settings);
@@ -691,7 +699,7 @@ factoryReset.addEventListener('click',event=>{
   validate(settings);
   state.Settings=settings;
   state.Theme='dark';
-  state.Combo='全部路型研究';
+  state.Combo=factoryCombo;
   draft=null;
   document.body.classList.remove('light');
   const saved=save();
