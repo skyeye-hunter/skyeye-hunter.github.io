@@ -87,3 +87,8 @@ body.light #status .status-player { color: #235ca7; }
 
 
 #treasureQuote,#treasureContext{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+
+.entry button{position:relative}
+.entry-label-fit{position:absolute;inset:2.5%;width:95%;height:95%;fill:currentColor;pointer-events:none}
+.entry-label-fit text{font-size:100px;font-weight:700}
+.entry-label-ready .entry-label-original{opacity:0}

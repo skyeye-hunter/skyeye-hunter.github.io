@@ -998,6 +998,27 @@ $('applyRoadImport').onclick = () => {
   save(); home();
 };
 
+function fitResultButtonLabels() {
+  const ns='http://www.w3.org/2000/svg';
+  for(const button of document.querySelectorAll('.entry button')){
+    const label=el('span',button.textContent,'entry-label-original');
+    const svg=document.createElementNS(ns,'svg');
+    const text=document.createElementNS(ns,'text');
+    svg.classList.add('entry-label-fit');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    text.textContent=label.textContent;
+    svg.append(text);
+    button.replaceChildren(label,svg);
+    let bounds;
+    try {bounds=text.getBBox();} catch(error) {svg.remove();continue;}
+    if(bounds.width>0 && bounds.height>0){
+      svg.setAttribute('viewBox',[bounds.x,bounds.y,bounds.width,bounds.height].join(' '));
+      button.classList.add('entry-label-ready');
+    }else svg.remove();
+  }
+}
+
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{discardDraft(b.closest('.page').id);page('home')});document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Points.push(null);state.Pairs.push(pendingPairs);pendingPairs=0;renderPairInput();state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();state.Pairs.pop();pendingPairs=0;renderPairInput();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];state.Pairs=[];pendingPairs=0;renderPairInput();delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
 const factoryReset=$('factoryReset');
 factoryReset.addEventListener('click',event=>{
@@ -1017,5 +1038,5 @@ factoryReset.addEventListener('click',event=>{
   if(saved){discardDraft('fund');discardDraft('strategy');note('已恢復原廠設定');}
 });
 factoryReset.hidden=false;
-document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;home();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home()},120)});
+document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;fitResultButtonLabels();home();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home()},120)});
 })().catch(e=>{document.getElementById('loading').textContent=e.message;console.error(e)});
