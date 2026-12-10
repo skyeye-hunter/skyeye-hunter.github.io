@@ -31,7 +31,9 @@
   window.skyeyeLicenseReady = new Promise(resolve => { startApp = resolve; });
 
   function lock(text) {
-    if (byId('roadImportDialog')?.open) byId('roadImportDialog').close();
+    for(const id of ['roadImportDialog','settingsSnapshotDialog']){
+      if(byId(id)?.open)byId(id).close();
+    }
     app.hidden = app.inert = true;
     gate.hidden = false;
     message.textContent = text;
