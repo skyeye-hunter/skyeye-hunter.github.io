@@ -295,26 +295,11 @@ async function home(){
 }
 function select(id,opts,value){let x=typeof id==='string'?$(id):id;x.replaceChildren(...opts.map(([v,t])=>{let o=el('option',t);o.value=v;return o}));x.value=String(value??opts[0][0]);return x}
 function updatePatternView() {
-  const graphics=$('patternGraphics').checked;
-  const majority=$('patternMajority').checked;
-  const first=$('patternFirst').checked;
-  const help=$('patternHelp');
-  $('graphicSettings').hidden=!graphics;
-  $('treasureHelp').hidden=!$('patternTreasures').checked;
-  help.hidden=!majority&&!first;
-  if(help.hidden) { help.replaceChildren(); return; }
-  const example=majority&&first
-    ? '莊、閒、閒 → 多數選閒，首顆選莊，本局觀望。'
-    : majority ? '莊、閒、閒 → 多數是閒，下一組取閒。'
-    : '莊、閒、閒 → 首顆是莊，下一組取莊。';
-  const heading=majority&&first?'三株路・雙法確認':majority?'三株路・多數法':'三株路・首顆法';
-  help.replaceChildren(el('h3',heading),el('p',example),
-    el('small',majority&&first?'兩法同向出訊號，相反就觀望。每組三顆，和局不占格。':'每組三顆，和局不占格。'));
-  if(graphics) help.append(el('p','圖形與三株路同向才出訊號。'));
+  $('graphicSettings').hidden=!$('patternGraphics').checked;
 }
 for (const id of ['patternGraphics','patternMajority','patternFirst','patternTreasures'])
   $(id).addEventListener('change',updatePatternView);
-function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;$('patternTreasures').checked=options.treasures;updatePatternView();category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
+function page(id){document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);if(id==='home')home();else{draft=clone(state.Settings);normalize(draft);if(id==='strategy'){$('strategyHelp').open=false;$('graphicSettings').open=false;const options=patternOptions(draft);$('patternGraphics').checked=options.graphics;$('patternMajority').checked=options.majority;$('patternFirst').checked=options.first;$('patternTreasures').checked=options.treasures;updatePatternView();category='大路';edit=null;$('customEditor').hidden=true;select('mode',meta.modes.map((x,i)=>[x,meta.modeLabels[i]]),draft.Mode);$('retry').value=draft.Retry.Enabled?'1':'0';$('threshold').value=draft.Retry.Threshold;$('maxRetry').value=draft.Retry.Max;retryUI();refreshCatalog()}else fundForm()}scrollTo(0,0)}
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions={graphics:$('patternGraphics').checked,majority:$('patternMajority').checked,first:$('patternFirst').checked,treasures:$('patternTreasures').checked};draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});renderStrategy()}
 function cardVisual(c){let cells=c.Cells||[],cols=c.Cols||1,rows=c.Rows||1;if(!cells.length){let seq=c.Sequence||'';if(c.Kind===6){cells=[...seq].map((v,i)=>({C:Math.floor(i/3),R:i%3,V:v.charCodeAt(0)}));cols=Math.ceil(seq.length/3);rows=3}else{let col=0,row=0,prev='',arr=[...seq,...(c.Next?[String.fromCharCode(c.Next)]:[])];cells=arr.map((v,i)=>{if(i&&v===prev)row++;else if(i){col++;row=0}prev=v;return{C:col,R:row,V:v.charCodeAt(0),Future:i===arr.length-1&&!!c.Next}});cols=col+1;rows=Math.max(1,...cells.map(v=>v.R+1))}}return svgRoad(cells,c.Kind===4?4:c.Kind===3?3:c.Kind===5?0:1,cols,rows,true)}

@@ -76,3 +76,7 @@ body.light #status .status-player { color: #235ca7; }
 .home-license-card button { min-height:44px; }
 .home-license-card a { color:var(--gold); text-underline-offset:3px; }
 .home-license-card a:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+.strategy-help dl { margin:10px 0 0; }
+.strategy-help dt { color:var(--gold); font-weight:600; }
+.strategy-help dd { margin:2px 0 9px; color:var(--muted); }
+.strategy-help dd:last-child { margin-bottom:0; }
