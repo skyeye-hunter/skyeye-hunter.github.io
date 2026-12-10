@@ -65,3 +65,7 @@ body.light #status .status-player { color: #235ca7; }
 .direction-balls { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
 .direction-balls .treasure-ball-compact { font-size:clamp(12px,3.5vw,22px); }
 .direction-balls .treasure-ball[hidden], #treasureQuote[hidden] { display:none; }
+.footer-links { display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:3px; }
+.footer-links a, .license-card a { color:var(--gold); text-underline-offset:3px; }
+.footer-links a { display:inline-flex; min-height:44px; align-items:center; }
+.footer-links a:focus-visible, .license-card a:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
