@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x},clone=x=>JSON.parse(JSON.stringify(x)),name=v=>({66:'莊',80:'閒',84:'和',82:'紅',85:'藍'}[v]||'觀望');let timer;
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
-const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'),defaultSettings=()=>{const s=clone(meta.settings);s.Funds.planned=0;return s},KEY='skyeye.native.v011';let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:'全部路型研究'},draft,category='大路',catalog,edit=null;
+const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'),defaultSettings=()=>{const s=clone(meta.settings);s.Funds.planned=0;s.PatternOptions={graphics:false,majority:true,first:true,treasures:true};return s},KEY='skyeye.native.v011';let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:'全部路型研究'},draft,category='大路',catalog,edit=null;
 function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||defaultSettings().Funds.DualWin;s.Funds.DualLoss=s.Funds.DualLoss||defaultSettings().Funds.DualLoss;if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=defaultSettings().Funds.Chip;return s}
 function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
 try{const raw=localStorage.getItem(KEY);if(raw){let x=JSON.parse(raw);if(!/^[BPT]{0,400}$/.test(x.Sequence))throw Error('牌局資料錯誤');validate(x.Settings);state={...state,...x};delete state.Archives}}catch(e){note('舊資料無法讀取：'+e.message)}normalize(state.Settings);
@@ -37,6 +37,38 @@ function pairRank(pairs) {
   const banker = count(1), player = count(2);
   return banker === player ? '莊對 = 閒對' : banker > player ? '莊對 > 閒對' : '閒對 > 莊對';
 }
+function treasureCompletion(at) {
+  const marks=[];
+  for(let x=-4;x<=0;x++) {
+    for(let y=-5;y<=5;y++) {
+      if(at(x,y)===true)marks.push([x,y]);
+    }
+  }
+  const has=(x,y)=>at(x,y)===true;
+  const lengthSquared=([x,y])=>x*x+y*y;
+  const equalSides=(a,b,c)=>lengthSquared(a)===lengthSquared(b)
+    || lengthSquared(a)===lengthSquared(c) || lengthSquared(b)===lengthSquared(c);
+  let triangle=false, rectangle=false, parallelogram=false, stairs=false;
+  for(const [i,a] of marks.entries()) {
+    const [x,y]=a;
+    for(const b of marks.slice(i+1)) {
+      const [u,v]=b, cross=x*v-y*u;
+      if(cross===0)continue;
+      triangle ||= equalSides(a,b,[u-x,v-y]);
+      if(!has(x+u,y+v))continue;
+      if(x*u+y*v===0)rectangle=true;
+      else parallelogram=true;
+    }
+  }
+  for(const dy of [-1,1]){
+    stairs ||= [[-1,0],[-1,dy],[-2,dy],[-2,2*dy]].every(([x,y])=>has(x,y));
+  }
+  return [
+    [rectangle,'長方形缺角'],[parallelogram,'平行四邊形缺角'],
+    [triangle,'等腰三角形缺角'],[stairs,'階梯']
+  ].filter(([matched])=>matched).map(([,label])=>label);
+}
+
 function treasurePatterns(marks) {
   const rowCount=6, next=marks.length;
   const column=Math.floor(next/rowCount), row=next%rowCount;
@@ -70,14 +102,15 @@ function treasurePatterns(marks) {
   }
   repeated('整列重複',previous);
   repeated('鏡像排列',[...previous].reverse());
-  return [...new Set(matches)];
+  return [...new Set([...matches,...treasureCompletion((x,y)=>at(column+x,row+y))])];
 }
 
 function treasureSignal(sequence,pairs) {
   if(sequence.length<16) return {tie:false,pair:false,tiePatterns:[],pairPatterns:[]};
   const tiePatterns=treasurePatterns([...sequence].map(result=>result==='T'));
   const pairMarks=Array.from({length:sequence.length},(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined);
-  const pairPatterns=pairMarks.slice(-16).filter(mark=>mark===true).length>=2 ? treasurePatterns(pairMarks) : [];
+  const earlyEvents=[...sequence.slice(0,16)].filter((result,index)=>result==='T'||pairMarks[index]===true).length;
+  const pairPatterns=earlyEvents>=2 && treasureObservationAge(sequence,pairs)>0 ? treasurePatterns(pairMarks) : [];
   return {tie:tiePatterns.length>0,pair:pairPatterns.length>0,tiePatterns,pairPatterns};
 }
 
@@ -90,6 +123,15 @@ function treasureQuote(signal, quote, config) {
   let room=Math.max(0,Math.floor(Math.min(
     profit, config.Capital*100+fund.PNL-fund.Locked,config.Stop*100+fund.PNL
   )/100-pending/100));
+  // The side-bet amounts at exactly 1,000 profit are explicit.
+  if(fund.PNL===100000) {
+    if(signal.tie && !(quote.ActualSide===84 && pending>0) && room>=50) {
+      amounts.tie=50;
+      room-=50;
+    }
+    if(signal.pair && room>=40) amounts.bankerPair=amounts.playerPair=20;
+    return amounts;
+  }
   if(signal.tie && !(quote.ActualSide===84 && pending>0)) {
     const stake=Math.min(Math.floor(profit/1000),config.Max,room);
     if(stake>=config.Min) {amounts.tie=stake;room-=stake;}
@@ -110,21 +152,28 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
   ball.classList.toggle('treasure-ball-compact',pair);
   const amounts=treasureQuote({tie,pair},quote,settings.Funds);
   const values=[];
-  if(tie)values.push('和 '+formatUnits.format(amounts.tie));
-  if(pair)values.push('莊對 '+formatUnits.format(amounts.bankerPair),'閒對 '+formatUnits.format(amounts.playerPair));
+  if(tie) values.push(amounts.tie?'和 '+formatUnits.format(amounts.tie):'和 僅訊號');
+  if(pair) values.push(amounts.bankerPair
+    ? '莊對 '+formatUnits.format(amounts.bankerPair)+'｜閒對 '+formatUnits.format(amounts.playerPair)
+    : '對子 僅訊號');
   const reasons=[];
   if(tie) reasons.push('和・'+tiePatterns.join('、'));
   if(pair) reasons.push('對子・'+pairPatterns.join('、'));
   details.textContent='棋盤路｜'+reasons.join('｜')+'　配注試算｜'+values.join('｜');
 }
 
-function sideObservation(sequence, pairs) {
-  if (sequence.length < 16) return '';
-  for (let age=0; age<3; age++) {
-    const index=sequence.length-1-age;
-    if (sequence[index]==='T' && pairs[index]===0) return '和局無對｜觀察第 '+(age+1)+'/3 局';
+function treasureObservationAge(sequence,pairs) {
+  if(sequence.length<16)return 0;
+  for(let age=1;age<=3;age++){
+    const index=sequence.length-age;
+    if(sequence[index]==='T'&&pairs[index]===0)return age;
   }
-  return '';
+  return 0;
+}
+
+function sideObservation(sequence,pairs) {
+  const age=treasureObservationAge(sequence,pairs);
+  return age ? `和局無對｜觀察第 ${age}/3 局` : '';
 }
 function save(){try{delete state.Archives;localStorage.setItem(KEY,JSON.stringify(state));const legacy=localStorage.getItem('skyeye.web.v010');if(legacy){try{const p=JSON.parse(legacy);if(p&&typeof p==='object'&&(Object.prototype.hasOwnProperty.call(p,'archives')||p.seq)){delete p.archives;p.seq='';localStorage.setItem('skyeye.web.v010',JSON.stringify(p))}}catch(e){/* preserve unreadable legacy data */}}$('storageStatus').textContent='｜本機保存'}catch(e){$('storageStatus').textContent='｜保存失敗';note('本機保存失敗，請匯出設定備份')}}
 const roadnames=['棋盤路','大路','大眼仔','小路','曱甴路'];for(let [i,n] of roadnames.entries()){let p=el('article',null,'road'),r=el('div',null,'roadscroll');r.id='road'+i;p.append(el('h2',n),r);$('roads').append(p)}
@@ -199,14 +248,16 @@ async function home(){
     const banker=options.graphics?d.B:0, player=options.graphics?d.P:0;
     const share=options.graphics&&!options.majority&&!options.first?d.Share:voteShare(banker,player,three);
     renderStatus(seq.length,{Side:quote.PatternSide,B:banker+(three===66),P:player+(three===80),Share:share},quote.Reason);
-    $('actualDirection').textContent=settings.Funds.Direction?'固定 '+name(quote.ActualSide):quote.Stake==='0'?'':'配注 '+name(quote.ActualSide);
+    $('actualDirection').textContent=quote.Stake==='0' && quote.ActualSide
+      ? f.Paused || '未達配注條件'
+      : settings.Funds.Direction?'固定 '+name(quote.ActualSide):quote.Stake==='0'?'':'配注 '+name(quote.ActualSide);
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
     wait.textContent=quote.Stake;
     renderTreasureSignal(seq,state.Pairs,quote,settings);
     const pairRecent=state.Pairs.slice(-16);
     $('pairComparison').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
-    $('sideObservation').textContent=sideObservation(seq,state.Pairs);
+    $('sideObservation').textContent=options.treasures?sideObservation(seq,state.Pairs):'';
     const cnt=c=>[...seq].filter(x=>x===c).length;
     $('counts').textContent=`莊 ${cnt('B')}　｜　閒 ${cnt('P')}　｜　和 ${cnt('T')}`;
     for(let i=0;i<5;i++){
