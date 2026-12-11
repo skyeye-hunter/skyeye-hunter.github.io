@@ -31,7 +31,8 @@ function defaultSettings(){
     DualLoss:dualLoss
   });
   s.Funds.Chip.AutoLock=0;
-  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,key!=='graphics' && key!=='first']));
+  const enabledStrategies=['majority','triPower','operator','treasures'];
+  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,enabledStrategies.includes(key)]));
   s.Keys=s.Keys.filter(key=>key.startsWith('棋盤幾何/')||key.startsWith('三路組合/'));
   return s;
 }
