@@ -2,6 +2,7 @@
 
 const SkyEyeVotes = (() => {
   const banker = 66, player = 80;
+  const openingRounds = 6;
   const opposite = side => side === banker ? player : banker;
   const strategies = [
     ['graphics', 'patternGraphics', '圖形判斷'],
@@ -43,17 +44,18 @@ const SkyEyeVotes = (() => {
     let previous = [], group = [], stopMajority = false, stopFirst = false, stopReverse = false;
     let trend = true, losses = 0, firstAfterSwitch = false, last = 0;
     for (let i = 0; i <= sequence.length; i++) {
+      const canRecommend=i>=openingRounds;
       const votes = [];
       const add = (key, side) => {
-        if (options[key] && (side === banker || side === player)) {
+        if (canRecommend && options[key] && (side === banker || side === player)) {
           votes.push({key,Source:strategies.find(item=>item[0]===key)[2],Name:'',Side:side});
         }
       };
-      if (options.graphics) add('graphics',graphicVote(i));
+      if (canRecommend && options.graphics) add('graphics',graphicVote(i));
       if (previous.length && !stopMajority) add('majority', previous.filter(v=>v===banker).length>=2?banker:player);
       if (!stopFirst) add('first',previous[0]);
       if (group.length && !stopReverse) add('reverse',opposite(group[0]));
-      const tri = options.triPower && last ? (trend?last:opposite(last)) : 0;
+      const tri = canRecommend && options.triPower && last ? (trend?last:opposite(last)) : 0;
       add('triPower',tri);
       if (options.operator) add('operator',askRoad(columns));
       const decision=tally(votes);
@@ -141,6 +143,6 @@ const SkyEyeVotes = (() => {
     throw Error('三株路結算重算未收斂');
   }
 
-  return {strategies,askRoad,tally,trace,quote};
+  return {openingRounds,strategies,askRoad,tally,trace,quote};
 })();
 if (typeof module!=='undefined') module.exports=SkyEyeVotes;

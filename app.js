@@ -346,6 +346,26 @@ async function graphForecasts(sequence,settings,generation){
   return i=>directions[i];
 }
 
+function readFundQuote(sequence,settings) {
+  // Fixed directions bypass pattern votes, so start their fund replay after the opening rounds.
+  const opening=settings.Funds.Direction?sequence.slice(0,SkyEyeVotes.openingRounds):'';
+  const Sequence=sequence.slice(opening.length);
+  const result=JSON.parse(window.skyeyeFundCall(JSON.stringify({Sequence,Settings:settings})));
+  if(result.error)throw Error(result.error);
+  if(!settings.Funds.Direction)return result;
+
+  const observationRows=Array.from(opening,(outcome,index)=>({
+    N:index+1,Side:0,Result:outcome.charCodeAt(0),Stake:0,Delta:0,PNL:0,Label:'起局觀望'
+  }));
+  result.Rows=[...observationRows,...(result.Rows||[]).map(row=>({...row,N:row.N+opening.length}))];
+  result.State.Skip+=opening.length;
+  if(sequence.length<SkyEyeVotes.openingRounds){
+    result.Stake='0';
+    result.ActualSide=0;
+  }
+  return result;
+}
+
 async function home(){
   const generation=++quoteGeneration;
   const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
@@ -362,19 +382,14 @@ async function home(){
     const graphicVote=options.graphics?await graphForecasts(seq,settings,generation):()=>0;
     if(!graphicVote || generation!==quoteGeneration || $('home').hidden)return;
     const common=voteCache.sequence.length<=seq.length && seq.startsWith(voteCache.sequence);
-    const fundCall=(Sequence,Settings)=>{
-      const result=JSON.parse(window.skyeyeFundCall(JSON.stringify({Sequence,Settings})));
-      if(result.error)throw Error(result.error);
-      return result;
-    };
-    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>fundCall(seq,Settings),
+    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings),
       common?voteCache.rows:null);
     const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
     const fundStates=voteCache.fundStates;
     fundStates.set(seq,f);
     const tieReplay=options.treasures ? settleTieBets(seq,settings.Funds,quote,prefix=>{
       if(!fundStates.has(prefix)){
-        fundStates.set(prefix,fundCall(prefix,replay.settingsAt(prefix.length)).State);
+        fundStates.set(prefix,readFundQuote(prefix,replay.settingsAt(prefix.length)).State);
       }
       return fundStates.get(prefix);
     }) : null;
@@ -385,7 +400,7 @@ async function home(){
     const displayQuote={...quote,State:{...f,PNL:pnl}};
     voteCache.sequence=seq;
     voteCache.rows=quote.Rows||[];
-    const reason=current.B && current.B===current.P?'平票觀望':'';
+    const reason=seq.length<SkyEyeVotes.openingRounds?'起局觀望':current.B && current.B===current.P?'平票觀望':'';
     renderStatus(seq.length,current,reason);
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
