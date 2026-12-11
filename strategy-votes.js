@@ -8,7 +8,7 @@ const SkyEyeVotes = (() => {
     ['graphics', 'patternGraphics', '圖形判斷'],
     ['majority', 'patternMajority', '三株路・多數法'],
     ['first', 'patternFirst', '三株路・首顆法'],
-    ['reverse', 'patternReverse', '三株路・本欄首顆反打'],
+    ['formation', 'patternFormation', '三株路・型態法'],
     ['triPower', 'patternTriPower', 'Tri-Power'],
     ['operator', 'patternOperator', '天眼 操盤手'],
     ['treasures', 'patternTreasures', '三寶訊號']
@@ -39,22 +39,32 @@ const SkyEyeVotes = (() => {
     return {B,P,Side:B===P?0:B>P?banker:player,Share:B+P?100*Math.max(B,P)/(B+P):0};
   }
 
-  function trace(sequence, options, graphicVote, settled) {
+  const formationNames=['連','連跳','跳連','跳'];
+  function formationKind(group) {
+    return Number(group[0]!==group[1])*2+Number(group[1]!==group[2]);
+  }
+
+  function trace(sequence, options, graphicVote) {
     const columns = [], rounds = [];
-    let previous = [], group = [], stopMajority = false, stopFirst = false, stopReverse = false;
+    const formationCounts=formationNames.map(()=>0);
+    const trioKeys=['majority','first','formation'];
+    const stopped=new Set();
+    let previous=[], group=[], formationNote='';
     let trend = true, losses = 0, firstAfterSwitch = false, last = 0;
     for (let i = 0; i <= sequence.length; i++) {
       const canRecommend=i>=openingRounds;
       const votes = [];
-      const add = (key, side) => {
+      const add = (key, side, note='') => {
         if (canRecommend && options[key] && (side === banker || side === player)) {
-          votes.push({key,Source:strategies.find(item=>item[0]===key)[2],Name:'',Side:side});
+          votes.push({key,Source:strategies.find(item=>item[0]===key)[2],Name:note,Side:side});
         }
       };
       if (canRecommend && options.graphics) add('graphics',graphicVote(i));
-      if (previous.length && !stopMajority) add('majority', previous.filter(v=>v===banker).length>=2?banker:player);
-      if (!stopFirst) add('first',previous[0]);
-      if (group.length && !stopReverse) add('reverse',opposite(group[0]));
+      if (previous.length) {
+        if (!stopped.has('majority')) add('majority',previous.filter(v=>v===banker).length>=2?banker:player);
+        if (!stopped.has('first')) add('first',previous[0]);
+        if (!stopped.has('formation')) add('formation',previous[group.length],formationNote);
+      }
       const tri = canRecommend && options.triPower && last ? (trend?last:opposite(last)) : 0;
       add('triPower',tri);
       if (options.operator) add('operator',askRoad(columns));
@@ -63,13 +73,9 @@ const SkyEyeVotes = (() => {
       const result=sequence.charCodeAt(i);
       if (result!==banker && result!==player) continue;
 
-      const actual=settled?.[i];
-      const fundedHit=actual ? actual.Stake>0 && actual.Side===result : decision.Side===result;
-      if (fundedHit) {
-        if (votes.some(v=>v.key==='majority'&&v.Side===result)) stopMajority=true;
-        if (votes.some(v=>v.key==='first'&&v.Side===result)) stopFirst=true;
+      for (const vote of votes) {
+        if (trioKeys.includes(vote.key) && vote.Side===result) stopped.add(vote.key);
       }
-      if (votes.some(v=>v.key==='reverse'&&v.Side===result)) stopReverse=true;
       if (tri) {
         if (tri===result) {
           losses=0;
@@ -88,7 +94,11 @@ const SkyEyeVotes = (() => {
       if (group.length===3) {
         previous=group;
         group=[];
-        stopMajority=stopFirst=stopReverse=false;
+        stopped.clear();
+        const kind=formationKind(previous);
+        const count=++formationCounts[kind];
+        formationNote=formationCounts.every((other,index)=>index===kind || count>other)
+          ? '加強 '+formationNames[kind] : '';
       }
       const column=columns.at(-1);
       if (column?.side===result) column.length++;
@@ -122,25 +132,18 @@ const SkyEyeVotes = (() => {
     };
   }
 
-  function quote(sequence, options, graphicVote, settings, fundCall, previousRows) {
-    let rounds=trace(sequence,options,graphicVote,previousRows);
-    for(let i=0;i<=sequence.length+1;i++){
-      const fund=fundCall(settlementSettings(sequence,rounds,settings));
-      const rows=fund.Rows||[];
-      if (!settings.Funds.Direction &&
-          (fund.ActualSide!==rounds.at(-1).Side || rows.length!==sequence.length ||
-           rows.some((row,n)=>row.Stake>0 && row.Side!==rounds[n].Side))) {
-        throw Error('策略方向與結算不一致');
-      }
-      const settled=trace(sequence,options,graphicVote,rows);
-      if (rounds.every((round,n)=>round.Side===settled[n].Side)) {
-        return {rounds:settled,fund,settingsAt:length=>settlementSettings(
-          sequence.slice(0,length),settled.slice(0,length+1),settings
-        )};
-      }
-      rounds=settled;
+  function quote(sequence, options, graphicVote, settings, fundCall) {
+    const rounds=trace(sequence,options,graphicVote);
+    const fund=fundCall(settlementSettings(sequence,rounds,settings));
+    const rows=fund.Rows||[];
+    if (!settings.Funds.Direction &&
+        (fund.ActualSide!==rounds.at(-1).Side || rows.length!==sequence.length ||
+         rows.some((row,n)=>row.Stake>0 && row.Side!==rounds[n].Side))) {
+      throw Error('策略方向與結算不一致');
     }
-    throw Error('三株路結算重算未收斂');
+    return {rounds,fund,settingsAt:length=>settlementSettings(
+      sequence.slice(0,length),rounds.slice(0,length+1),settings
+    )};
   }
 
   return {openingRounds,strategies,askRoad,tally,trace,quote};

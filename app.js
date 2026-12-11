@@ -70,7 +70,7 @@ document.querySelectorAll('[data-pair]').forEach(button => {
   button.onclick = () => { pendingPairs ^= Number(button.dataset.pair); renderPairInput(); };
 });
 function patternOptions(settings) {
-  return {graphics:true, majority:false, first:false, reverse:false, triPower:false, operator:false, treasures:false, ...settings.PatternOptions};
+  return {graphics:true, majority:false, first:false, formation:false, triPower:false, operator:false, treasures:false, ...settings.PatternOptions};
 }
 function pairRank(pairs) {
   const count = bit => pairs.filter(value => value !== null && (value & bit)).length;
@@ -327,7 +327,7 @@ function settledRows(rows,tieSettlements) {
 }
 
 let quoteGeneration=0;
-let voteCache={settings:null, sequence:'', rows:[], graphics:new Map(),fundStates:new Map()};
+let voteCache={settings:null, graphics:new Map(),fundStates:new Map()};
 
 async function graphForecasts(sequence,settings,generation){
   const cache=voteCache.graphics, directions=[];
@@ -378,12 +378,10 @@ async function home(){
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
     const r=call('home',{Sequence:seq,Settings:settings});
-    if(voteCache.settings!==settings)voteCache={settings,sequence:'',rows:[],graphics:new Map(),fundStates:new Map()};
+    if(voteCache.settings!==settings)voteCache={settings,graphics:new Map(),fundStates:new Map()};
     const graphicVote=options.graphics?await graphForecasts(seq,settings,generation):()=>0;
     if(!graphicVote || generation!==quoteGeneration || $('home').hidden)return;
-    const common=voteCache.sequence.length<=seq.length && seq.startsWith(voteCache.sequence);
-    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings),
-      common?voteCache.rows:null);
+    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings));
     const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
     const fundStates=voteCache.fundStates;
     fundStates.set(seq,f);
@@ -398,8 +396,6 @@ async function home(){
     }
     const pnl=f.PNL+(tieReplay?.delta??0);
     const displayQuote={...quote,State:{...f,PNL:pnl}};
-    voteCache.sequence=seq;
-    voteCache.rows=quote.Rows||[];
     const reason=seq.length<SkyEyeVotes.openingRounds?'起局觀望':current.B && current.B===current.P?'平票觀望':'';
     renderStatus(seq.length,current,reason);
     $('direction').textContent=name(quote.ActualSide);
