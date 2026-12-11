@@ -177,30 +177,44 @@ function treasureQuote(signal, quote, config) {
   return amounts;
 }
 
-function settleTieBets(sequence,config,quote,fundStateAt) {
+function settleTreasureRound(amounts,result,pairMask) {
+  const outcomes=[
+    ['和注',amounts.tie,result===84,8],
+    ['莊對',amounts.bankerPair,Number.isInteger(pairMask)?Boolean(pairMask&1):null,11],
+    ['閒對',amounts.playerPair,Number.isInteger(pairMask)?Boolean(pairMask&2):null,11]
+  ];
+  return outcomes.filter(([,amount])=>amount>0).map(([label,amount,hit,payout])=>({
+    label,amount,delta:hit===null?null:amount*100*(hit?payout:-1)
+  }));
+}
+
+function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
   const settlements=new Map();
-  let mainPNL=0, tiePNL=0, turnover=0, peak=0, drawdown=0;
+  let mainPNL=0, sidePNL=0, turnover=0, peak=0, drawdown=0;
   for(const [index,row] of (quote.Rows||[]).entries()){
-    const prefix=sequence.slice(0,index);
-    if(index>=16 && row.Stake>0 && (row.Side===66 || row.Side===80) &&
-       treasurePatterns([...prefix].map(result=>result==='T')).length){
-      const fundState=fundStateAt(prefix);
-      const opening={Stake:String(row.Stake),ActualSide:row.Side,
-        State:{...fundState,PNL:mainPNL+tiePNL}};
-      const amount=treasureQuote({tie:true},opening,config).tie;
-      if(amount){
-        const delta=amount*(row.Result===84?800:-100);
-        tiePNL+=delta;
-        turnover+=amount*100;
-        settlements.set(row.N,{amount,delta});
+    if(index>=16){
+      const prefix=sequence.slice(0,index);
+      const signal=treasureSignal(prefix,pairs.slice(0,index));
+      if(signal.pair || (signal.tie && row.Stake>0 && (row.Side===66 || row.Side===80))){
+        const opening={Stake:String(row.Stake),ActualSide:row.Side,
+          State:{...fundStateAt(prefix),PNL:mainPNL+sidePNL}};
+        const stakes=treasureQuote(signal,opening,config);
+        const bets=settleTreasureRound(stakes,row.Result,pairs[index]);
+        if(bets.length){
+          settlements.set(row.N,bets);
+          for(const bet of bets){
+            sidePNL+=bet.delta??0;
+            turnover+=bet.amount*100;
+          }
+        }
       }
     }
     mainPNL+=row.Delta;
-    const pnl=mainPNL+tiePNL;
+    const pnl=mainPNL+sidePNL;
     peak=Math.max(peak,pnl);
     drawdown=Math.max(drawdown,peak-pnl);
   }
-  return {settlements,delta:tiePNL,turnover,drawdown};
+  return {settlements,delta:sidePNL,turnover,drawdown};
 }
 
 function renderRoundAmount(quote, amounts, fixedDirection) {
@@ -310,7 +324,7 @@ function loadFundCore() {
 const formatUnits = new Intl.NumberFormat('zh-TW', {maximumFractionDigits:0});
 const deltaText = cents => (cents > 0 ? '+' : '') + formatUnits.format(Math.sign(cents)*Math.round(Math.abs(cents)/100));
 
-function settledRows(rows,tieSettlements) {
+function settledRows(rows,sideSettlements) {
   const history=[], ledger=[];
   for (const row of rows || []) {
     const round=String(row.N).padStart(3,'0');
@@ -318,10 +332,15 @@ function settledRows(rows,tieSettlements) {
     const side=row.Stake ? name(row.Side) : '觀望';
     const outcome=name(row.Result);
     const details=row.Stake ? `${row.Label} ${deltaText(row.Delta)}` : row.Label;
-    const tie=tieSettlements?.get(row.N);
-    const tieDetails=tie ? `｜和注 ${formatUnits.format(tie.amount)} ${deltaText(tie.delta)}｜淨 ${deltaText(row.Delta+tie.delta)}` : '';
+    const bets=sideSettlements?.get(row.N)||[];
+    const breakdown=bets.map(bet=>`${bet.label} ${formatUnits.format(bet.amount)} ${bet.delta===null?'未結算':deltaText(bet.delta)}`);
+    if(bets.length){
+      const net=row.Delta+bets.reduce((sum,bet)=>sum+(bet.delta??0),0);
+      breakdown.push((bets.some(bet=>bet.delta===null)?'已結算淨 ':'淨 ')+deltaText(net));
+    }
+    const sideDetails=breakdown.length?'｜'+breakdown.join('｜'):'';
     history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}`);
-    ledger.push(`${round} ${side}→${outcome}｜${details}${tieDetails}${pair?'｜'+pair:''}`);
+    ledger.push(`${round} ${side}→${outcome}｜${details}${sideDetails}${pair?'｜'+pair:''}`);
   }
   return {history:history.reverse(),ledger:ledger.reverse()};
 }
@@ -385,7 +404,7 @@ async function home(){
     const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
     const fundStates=voteCache.fundStates;
     fundStates.set(seq,f);
-    const tieReplay=options.treasures ? settleTieBets(seq,settings.Funds,quote,prefix=>{
+    const sideReplay=options.treasures ? settleTreasureBets(seq,state.Pairs,settings.Funds,quote,prefix=>{
       if(!fundStates.has(prefix)){
         fundStates.set(prefix,readFundQuote(prefix,replay.settingsAt(prefix.length)).State);
       }
@@ -394,7 +413,7 @@ async function home(){
     if(fundStates.size>500){
       for(const prefix of fundStates.keys())if(!seq.startsWith(prefix))fundStates.delete(prefix);
     }
-    const pnl=f.PNL+(tieReplay?.delta??0);
+    const pnl=f.PNL+(sideReplay?.delta??0);
     const displayQuote={...quote,State:{...f,PNL:pnl}};
     const reason=seq.length<SkyEyeVotes.openingRounds?'起局觀望':current.B && current.B===current.P?'平票觀望':'';
     renderStatus(seq.length,current,reason);
@@ -416,15 +435,15 @@ async function home(){
       board.scrollLeft=board.scrollWidth;
     }
     setSignalRows(current.votes);
-    const {history,ledger}=settledRows(quote.Rows,tieReplay?.settlements);
+    const {history,ledger}=settledRows(quote.Rows,sideReplay?.settlements);
     $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
     setRows('history',history);
     setRows('ledger',ledger);
-    $('wallet').textContent=tieReplay?.delta ? formatUnits.format(Math.round(settings.Funds.Capital+(pnl-f.Locked)/100)) : quote.Wallet;
-    $('pnl').textContent=tieReplay?.delta ? deltaText(pnl) : quote.Profit;
+    $('wallet').textContent=sideReplay?.delta ? formatUnits.format(Math.round(settings.Funds.Capital+(pnl-f.Locked)/100)) : quote.Wallet;
+    $('pnl').textContent=sideReplay?.delta ? deltaText(pnl) : quote.Profit;
     $('pnl').className=pnl>0?'pos':pnl<0?'neg':'';
     $('fundname').textContent=meta.menu.find(m=>m.Kind===settings.Funds.Kind)?.Name||'';
-    $('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${quote.Position}｜${f.Paused||'進行中'}｜投注量 ${tieReplay?.turnover?formatUnits.format((f.Turnover+tieReplay.turnover)/100):quote.Turnover}｜鎖利 ${quote.Locked}｜回撤 ${tieReplay?.turnover?formatUnits.format(tieReplay.drawdown/100):quote.Drawdown}`;
+    $('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${quote.Position}｜${f.Paused||'進行中'}｜投注量 ${sideReplay?.turnover?formatUnits.format((f.Turnover+sideReplay.turnover)/100):quote.Turnover}｜鎖利 ${quote.Locked}｜回撤 ${sideReplay?.turnover?formatUnits.format(sideReplay.drawdown/100):quote.Drawdown}`;
     checkRoundLimit(f,settings.Funds.planned);
   } catch(error) {
     if(generation!==quoteGeneration) return;
