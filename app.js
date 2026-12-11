@@ -31,7 +31,7 @@ function defaultSettings(){
     DualLoss:dualLoss
   });
   s.Funds.Chip.AutoLock=0;
-  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,key!=='graphics']));
+  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,key!=='graphics' && key!=='first']));
   s.Keys=s.Keys.filter(key=>key.startsWith('棋盤幾何/')||key.startsWith('三路組合/'));
   return s;
 }
@@ -289,7 +289,7 @@ function renderStatus(rounds, decision, reason){
     el('span', `莊${decision.B}票`, 'status-banker'),
     '：',
     el('span', `閒${decision.P}票`, 'status-player'),
-    `｜占比 ${Math.round(decision.Share)}%${reason?'｜'+reason:''}`
+    reason?'｜'+reason:''
   );
 }
 
