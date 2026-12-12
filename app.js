@@ -78,6 +78,8 @@ function pairRank(pairs) {
   const banker = count(1), player = count(2);
   return banker === player ? '莊對 = 閒對' : banker > player ? '莊對 > 閒對' : '閒對 > 莊對';
 }
+const treasureStart = 4;
+
 function treasureCompletion(at) {
   const marks=[];
   for(let x=-4;x<=0;x++) {
@@ -118,15 +120,17 @@ function treasurePatterns(marks) {
     return marks[c*rowCount+r];
   }
   const matches=[];
-  function line(name,dc,dr,pattern) {
+  function line(name,dc,dr,pattern,allowLonger=false) {
     const behind=distance=>at(column+dc*distance,row+dr*distance);
-    if(pattern.every((mark,i)=>behind(i+1)===mark) && behind(pattern.length+1)!==pattern[0])
+    if(pattern.every((mark,i)=>behind(i+1)===mark) && (allowLonger || behind(pattern.length+1)!==pattern[0]))
       matches.push(name);
   }
   line('橫向雙點',-1,0,[true,true]);
   line('直向連線',0,-1,[true,true,true]);
-  line('右上斜線',-1,1,[true,true,true,true,true]);
-  line('右下斜線',-1,-1,[true,true,true,true,true]);
+  for(const [name,dr] of [['右上',1],['右下',-1]]) {
+    line(name+'對角雙點',-1,dr,[true,true]);
+    line(name+'斜線',-1,dr,[true,true,true],true);
+  }
   for(const [name,dc,dr] of [['橫向',-1,0],['直向',0,-1],['右上斜',-1,1],['右下斜',-1,-1]]) {
     line(name+'單跳',dc,dr,[false,true,false,true]);
     line(name+'雙跳',dc,dr,[false,false,true,true]);
@@ -147,11 +151,10 @@ function treasurePatterns(marks) {
 }
 
 function treasureSignal(sequence,pairs) {
-  if(sequence.length<16) return {tie:false,pair:false,tiePatterns:[],pairPatterns:[]};
+  if(sequence.length<treasureStart) return {tie:false,pair:false,tiePatterns:[],pairPatterns:[]};
   const tiePatterns=treasurePatterns([...sequence].map(result=>result==='T'));
   const pairMarks=Array.from({length:sequence.length},(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined);
-  const earlyEvents=[...sequence.slice(0,16)].filter((result,index)=>result==='T'||pairMarks[index]===true).length;
-  const pairPatterns=earlyEvents>=2 && treasureObservationAge(sequence,pairs)>0 ? treasurePatterns(pairMarks) : [];
+  const pairPatterns=treasurePatterns(pairMarks);
   return {tie:tiePatterns.length>0,pair:pairPatterns.length>0,tiePatterns,pairPatterns};
 }
 
@@ -193,7 +196,7 @@ function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
   const settlements=new Map();
   let mainPNL=0, sidePNL=0, turnover=0, peak=0, drawdown=0;
   for(const [index,row] of (quote.Rows||[]).entries()){
-    if(index>=16){
+    if(index>=treasureStart){
       const prefix=sequence.slice(0,index);
       const signal=treasureSignal(prefix,pairs.slice(0,index));
       if(signal.pair || (signal.tie && row.Stake>0 && (row.Side===66 || row.Side===80))){
@@ -247,7 +250,7 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
 }
 
 function treasureObservationAge(sequence,pairs) {
-  if(sequence.length<16)return 0;
+  if(sequence.length<treasureStart)return 0;
   for(let age=1;age<=3;age++){
     const index=sequence.length-age;
     if(sequence[index]==='T'&&pairs[index]===0)return age;
