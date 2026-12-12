@@ -7,6 +7,7 @@ function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
 const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='棋盤路＋三路組合';
 const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
+const factoryFundPercents={TargetPct:50,StopPct:100};
 const multiplierPrecision=24;
 const multiplierScale=10n**BigInt(multiplierPrecision);
 
@@ -22,8 +23,9 @@ function defaultSettings(){
     Capital:capital,
     Flat:automaticBaseQuote('dual27',capital,dualLoss,min).base,
     ManualFlat:s.Funds.Flat,
-    Target:capital/2,
-    Stop:capital,
+    ...factoryFundPercents,
+    Target:fundThreshold(capital,factoryFundPercents.TargetPct),
+    Stop:fundThreshold(capital,factoryFundPercents.StopPct),
     Min:min,
     Max:250000,
     planned:0,
@@ -38,7 +40,26 @@ function defaultSettings(){
 }
 let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
 function normalize(s){s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||clone(meta.settings.Funds.DualWin);s.Funds.DualLoss=s.Funds.DualLoss||clone(meta.settings.Funds.DualLoss);if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=clone(meta.settings.Funds.Chip);return s}
-function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);call('validate',{Settings:s});return s}
+function fundThreshold(capital,percent) {
+  return Math.round(capital*percent/100);
+}
+
+function restoreFundPercents(fund) {
+  for(const [key,amountKey,max] of [['TargetPct','Target',Number.MAX_SAFE_INTEGER],['StopPct','Stop',100]]){
+    const fallback=factoryFundPercents[key];
+    let percent=fund[key];
+    if(!Object.hasOwn(fund,key) && Number.isSafeInteger(fund.Capital) && fund.Capital>0){
+      const amount=fund[amountKey];
+      const recovered=Math.round(100*amount/fund.Capital);
+      if(amount===fundThreshold(fund.Capital,fallback))percent=fallback;
+      else if(fundThreshold(fund.Capital,recovered)===amount)percent=recovered;
+    }
+    fund[key]=Number.isSafeInteger(percent)&&percent>=1&&percent<=max?percent:fallback;
+    fund[amountKey]=fundThreshold(fund.Capital,fund[key]);
+  }
+}
+
+function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);restoreFundPercents(s.Funds);call('validate',{Settings:s});return s}
 try {
   const raw=localStorage.getItem(KEY);
   if(raw){
@@ -539,8 +560,13 @@ function page(id) {
     if(saved){
       if(id==='fund'){
         draft.Funds=saved.funds;
+        restoreFundPercents(draft.Funds);
         fundForm();
         restoreFieldValues($('fund'),saved.fields);
+        for(const key of Object.keys(factoryFundPercents)){
+          const input=$('f'+key);
+          if(!validCommonInteger(input))input.value=draft.Funds[key];
+        }
         showFundValidation();
       }else{
         Object.assign(draft,saved.settings);
@@ -681,11 +707,13 @@ function fundForm(){
   g.replaceChildren();
   for(const [key,label] of commonFields()){
     let value=f[key];
-    if(key==='TargetPct')value=100*f.Target/f.Capital;
-    if(key==='StopPct')value=100*f.Stop/f.Capital;
     if(key==='planned')value=f.planned||0;
     if(key==='Flat'&&!automatic)value=f.ManualFlat??f.Flat;
     const input=field(g,key==='Flat'&&automatic?'基本注額（自動）':label,'f'+key,value);
+    input.step='1';
+    input.inputMode='numeric';
+    input.min=key==='planned'?'0':'1';
+    if(key==='StopPct')input.max='100';
     if(key==='Flat'){
       input.readOnly=automatic;
       input.parentElement.hidden=manualBaseHidden(f.Kind);
@@ -702,23 +730,36 @@ function fundForm(){
   showFundValidation();
 }
 
+function validCommonInteger(input) {
+  return /^[0-9]+$/.test(input.value) && Number.isSafeInteger(Number(input.value)) && input.validity.valid;
+}
+
+function readCommonInteger(key) {
+  const input=$('f'+key);
+  if(!validCommonInteger(input))throw Error('籌碼基本設定請填入有效整數。');
+  return Number(input.value);
+}
+
 function readCommon(){
-  const f=draft.Funds, cap=readNum('fCapital');
-  f.Capital=cap;
+  const f=draft.Funds;
+  const cap=readCommonInteger('Capital');
+  const targetPct=f.Kind==='equal26'?f.TargetPct:readCommonInteger('TargetPct');
+  const stopPct=readCommonInteger('StopPct');
+  const min=readCommonInteger('Min'), max=readCommonInteger('Max');
+  const planned=readCommonInteger('planned');
   if(automaticBaseKind(f.Kind)){
     f.ManualFlat??=f.Flat;
     const quote=updateAutomaticBase(f.Kind);
     if(quote)f.Flat=quote.base;
   }else if(!manualBaseHidden(f.Kind)){
-    f.Flat=readNum('fFlat');
+    f.Flat=readCommonInteger('Flat');
     f.ManualFlat=f.Flat;
   }
-  f.Target=Math.floor(cap*readNum('fTargetPct')/100+.5);
-  f.Stop=Math.floor(cap*readNum('fStopPct')/100+.5);
-  f.Min=readNum('fMin');
-  f.Max=readNum('fMax');
-  f.planned=readNum('fplanned');
-  f.Direction=Number($('fundDirection').value);
+  Object.assign(f,{
+    Capital:cap, TargetPct:targetPct, StopPct:stopPct,
+    Target:fundThreshold(cap,targetPct), Stop:fundThreshold(cap,stopPct),
+    Min:min, Max:max, planned, Direction:Number($('fundDirection').value)
+  });
 }
 function readSpecial(kind){let f=draft.Funds;if(kind==='layer66'){let custom=$('layerMode').value==='custom';let grid=[];for(let i=0;i<4;i++){let x=$('layerSeq'+i);if(!x){grid.push((f.Grid?.[i]||[]).join(','));continue}grid.push(x.value.trim().replaceAll('/',','))}f.Grid=call('parseGrid',{Sequence:grid.join(';')});f.layerRules=custom?Array.from({length:3},(_,i)=>Object.fromEntries(['winMode','winCount','winTarget','lossMode','lossCount','lossTarget'].map(k=>[k,readNum(k+i)]))):null}if(kind==='loss00'||kind==='win99'){let x=seqList($('sequence').value);f.Sequence=x;f[kind==='loss00'?'LossSequence':'WinSequence']=x}if(kind==='dual27'){f.DualWin=seqList($('dualWin').value);f.DualLoss=seqList($('dualLoss').value)}if(kind==='equal26'){f.EqualMin=readNum('equalMin');f.EqualMax=readNum('equalMax')}for(let [k] of chipFields[kind]||[]){f.Chip[k]=['Attack','Retreat'].includes(k)?$('chip'+k).value:readNum('chip'+k)}if($('autoLock'))f.Chip.AutoLock=readNum('autoLock')}
 function specialForm(){let f=draft.Funds,k=f.Kind,p=$('special');p.replaceChildren();if(k==='layer66'){let custom=!!f.layerRules?.length,wrapper=el('div',null,'panel');let sel=selectLabel(wrapper,'#66 分層配注','layerMode',[['custom','自訂跳層（3層）'],['legacy','舊版相容（4層）']],custom?'custom':'legacy');p.append(wrapper);for(let i=0;i<(custom?3:4);i++){let card=el('article',null,'panel layer');card.append(el('h2','第 '+(i+1)+' 層'));let seq=field(card,'金額序列','layerSeq'+i,(f.Grid?.[i]||[]).join('/'),'text');seq.parentElement.className='seq';if(custom){let r=f.layerRules[i];for(let [key,title,opts] of [['loss','掛牌條件',[[0,'輪掛'],[1,'期掛']]],['win','中獎條件',[[0,'期中'],[1,'連中']]]]){let row=el('div',null,'line'),mode=el('select'),count=el('input'),target=el('select');mode.id=key+'Mode'+i;count.id=key+'Count'+i;target.id=key+'Target'+i;select(mode,opts,r[key+'Mode']);count.type='number';count.value=r[key+'Count'];count.setAttribute('aria-label',title+'次數');select(target,[[0,'不跳'],[1,'跳第一層'],[2,'跳第二層'],[3,'跳第三層']],r[key+'Target']);row.append(el('span',title),mode,count,target);card.append(row)}}p.append(card)}sel.onchange=()=>{let wanted=sel.value;sel.value=custom?'custom':'legacy';try{readSpecial(k);if(wanted==='custom'){if((f.Grid[3]||[]).length){note('第四層仍有舊資料；請先在舊版相容清空第四層');return}f.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}))}else f.layerRules=null;specialForm()}catch(e){note(e.message)}}}else if(k==='loss00'||k==='win99'){let box=el('div',null,'panel');field(box,'倍率序列（逗號分隔）','sequence',(f[k==='loss00'?'LossSequence':'WinSequence']||['1','1','1']).join(','),'text');p.append(box)}else if(k==='dual27'){let box=el('div',null,'panel');field(box,'勝進倍率（逗號分隔）','dualWin',f.DualWin.join(','),'text');field(box,'負追倍率（逗號分隔）','dualLoss',f.DualLoss.join(','),'text');p.append(box)}else if(k==='equal26'){let box=el('div',null,'panel formgrid');field(box,'最低等份','equalMin',f.EqualMin);field(box,'最高等份','equalMax',f.EqualMax);p.append(box)}if(chipFields[k]){let box=el('div',null,'panel formgrid');for(let [key,label] of chipFields[k])field(box,label,'chip'+key,f.Chip[key],['Attack','Retreat'].includes(key)?'text':'number');p.append(box)}if(!['peak01','consensus10','equal26'].includes(k)){let box=el('div',null,'panel');field(box,'週期自動鎖利 %（其餘留在可用金）','autoLock',f.Chip.AutoLock);p.append(box)}$('fundHelp').textContent=k==='layer66'&&f.layerRules?.length?'#66 自訂跳層\n每層最多三關，以 / 分隔總金額；至少啟用兩層。\n期中：累計中獎；連中：連續中獎。期掛：單局未中；輪掛：整個序列均未中。\n中獎回首關；未中進下一關，末關未中回首關。跳層從新層首關開始。\n和退與觀望不計數；原有停止條件仍有效。':call('help',{Kind:k}).replace('負追末關掛暫停','負追末關掛回勝進首關，開新輪並保留累計輸贏')}
@@ -754,7 +795,13 @@ function showFundValidation() {
     for (const input of panel.querySelectorAll('input[type=number]')) {
       if (input.readOnly || input.closest('[hidden]')) continue;
       const raw = input.value.trim();
-      if (!raw || !input.validity.valid || !Number.isFinite(Number(raw))) {
+      if (fields.includes(input.id)) {
+        if (!validCommonInteger(input)) {
+          const message=input.id==='fStopPct'?'停損請填入 1～100 的整數。'
+            :input.id==='fplanned'?'局數上限請填 0 或正整數。':'請填入正整數。';
+          issue([input.id], message, true);
+        }
+      } else if (!raw || !input.validity.valid || !Number.isFinite(Number(raw))) {
         issue([input.id], '請填入有效數字。', true);
       }
     }
