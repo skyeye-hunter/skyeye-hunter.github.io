@@ -176,8 +176,7 @@ function treasureSignal(sequence,pairs) {
   const tiePatterns=treasurePatterns([...sequence].map(result=>result==='T'));
   const pairMarks=Array.from({length:sequence.length},(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined);
   const pairPatterns=treasurePatterns(pairMarks);
-  const afterTie=treasureObservationAge(sequence)>0;
-  return {tie:afterTie||tiePatterns.length>0,pair:afterTie||pairPatterns.length>0,tiePatterns,pairPatterns};
+  return {tie:tiePatterns.length>0,pair:pairPatterns.length>0,tiePatterns,pairPatterns};
 }
 
 function treasureQuote(signal, quote, config) {
@@ -272,19 +271,6 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
   return amounts;
 }
 
-function treasureObservationAge(sequence) {
-  if(sequence.length<treasureStart)return 0;
-  for(let age=1;age<=3;age++){
-    const index=sequence.length-age;
-    if(sequence[index]==='T')return age;
-  }
-  return 0;
-}
-
-function sideObservation(sequence) {
-  const age=treasureObservationAge(sequence);
-  return age ? `和後三寶｜第 ${age}/3 局` : '';
-}
 function save(){try{delete state.Archives;localStorage.setItem(KEY,JSON.stringify(state));const legacy=localStorage.getItem('skyeye.web.v010');if(legacy){try{const p=JSON.parse(legacy);if(p&&typeof p==='object'&&(Object.prototype.hasOwnProperty.call(p,'archives')||p.seq)){delete p.archives;p.seq='';localStorage.setItem('skyeye.web.v010',JSON.stringify(p))}}catch(e){/* preserve unreadable legacy data */}}$('storageStatus').textContent='｜本機保存';return true}catch(e){$('storageStatus').textContent='｜保存失敗';note('本機保存失敗');return false}}
 const roadnames=['棋盤路','大路','大眼仔','小路','曱甴路'];for(let [i,n] of roadnames.entries()){let p=el('article',null,'road'),r=el('div',null,'roadscroll');r.id='road'+i;p.append(el('h2',n),r);$('roads').append(p)}
 function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),step=20;cols=Math.max(cols||1,...(cells||[]).map(c=>c.C+1));rows=Math.max(rows||1,...(cells||[]).map(c=>c.R+1));svg.setAttribute('viewBox',`0 0 ${cols*step} ${rows*step}`);svg.setAttribute('width',cols*step);svg.setAttribute('height',rows*step);const n=(tag,a)=>{let x=document.createElementNS(NS,tag);for(let [k,v] of Object.entries(a))x.setAttribute(k,v);svg.append(x);return x};for(let i=0;i<=cols;i++)n('line',{x1:i*step,x2:i*step,y1:0,y2:rows*step,stroke:'var(--line)','stroke-width':.75});for(let j=0;j<=rows;j++)n('line',{x1:0,x2:cols*step,y1:j*step,y2:j*step,stroke:'var(--line)','stroke-width':.75});for(let c of cells||[]){if(![66,80,84,82,85].includes(c.V))continue;let x=c.C*step+10,y=c.R*step+10,cl=[66,82].includes(c.V)?'#d64c58':c.V===84?'#37a97b':'#4b8bd8',opacity=c.Future?.5:1;if(kind===4)n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:cl,'stroke-width':2,opacity});else n('circle',{cx:x,cy:y,r:7.5,stroke:cl,fill:kind===0||kind===3?cl:'none','stroke-width':1.7,opacity,'stroke-dasharray':c.Future?'3 2':'none'});if(kind===0&&!mini){
@@ -449,10 +435,7 @@ async function home(){
     const amounts=renderTreasureSignal(seq,state.Pairs,displayQuote,settings);
     renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
-    $('treasureContext').textContent=[
-      pairRecent.some(value=>value>0)?pairRank(pairRecent):'',
-      options.treasures?sideObservation(seq):''
-    ].filter(Boolean).join('｜');
+    $('treasureContext').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
     for(let i=0;i<5;i++){
       const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
       const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
