@@ -155,7 +155,8 @@ function treasureSignal(sequence,pairs) {
   const tiePatterns=treasurePatterns([...sequence].map(result=>result==='T'));
   const pairMarks=Array.from({length:sequence.length},(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined);
   const pairPatterns=treasurePatterns(pairMarks);
-  return {tie:tiePatterns.length>0,pair:pairPatterns.length>0,tiePatterns,pairPatterns};
+  const afterTie=treasureObservationAge(sequence)>0;
+  return {tie:afterTie||tiePatterns.length>0,pair:afterTie||pairPatterns.length>0,tiePatterns,pairPatterns};
 }
 
 function treasureQuote(signal, quote, config) {
@@ -239,28 +240,29 @@ function renderTreasureSignal(sequence,pairs,quote,settings) {
   const ball=$('treasureDirection'), details=$('treasureQuote');
   const {tie,pair,tiePatterns,pairPatterns}=patternOptions(settings).treasures ? treasureSignal(sequence,pairs) : {};
   const amounts=treasureQuote({tie,pair},quote,settings.Funds);
-  ball.hidden=details.hidden=!tie&&!pair;
+  ball.hidden=!tie&&!pair;
   ball.textContent=tie&&pair?'三寶':tie?'和':pair?'對子':'';
   ball.classList.toggle('treasure-ball-compact',Boolean(pair));
   const reasons=[];
-  if(tie) reasons.push('和・'+tiePatterns.join('、')+(amounts.tie||quote.ActualSide===84&&quote.Stake!=='0'?'':'（僅訊號）'));
-  if(pair) reasons.push('對子・'+pairPatterns.join('、')+(amounts.bankerPair?'':'（僅訊號）'));
+  if(tiePatterns?.length) reasons.push('和・'+tiePatterns.join('、')+(amounts.tie||quote.ActualSide===84&&quote.Stake!=='0'?'':'（僅訊號）'));
+  if(pairPatterns?.length) reasons.push('對子・'+pairPatterns.join('、')+(amounts.bankerPair?'':'（僅訊號）'));
+  details.hidden=!reasons.length;
   details.textContent=reasons.length?'棋盤路｜'+reasons.join('｜'):'';
   return amounts;
 }
 
-function treasureObservationAge(sequence,pairs) {
+function treasureObservationAge(sequence) {
   if(sequence.length<treasureStart)return 0;
   for(let age=1;age<=3;age++){
     const index=sequence.length-age;
-    if(sequence[index]==='T'&&pairs[index]===0)return age;
+    if(sequence[index]==='T')return age;
   }
   return 0;
 }
 
-function sideObservation(sequence,pairs) {
-  const age=treasureObservationAge(sequence,pairs);
-  return age ? `和局無對｜觀察第 ${age}/3 局` : '';
+function sideObservation(sequence) {
+  const age=treasureObservationAge(sequence);
+  return age ? `和後三寶｜第 ${age}/3 局` : '';
 }
 function save(){try{delete state.Archives;localStorage.setItem(KEY,JSON.stringify(state));const legacy=localStorage.getItem('skyeye.web.v010');if(legacy){try{const p=JSON.parse(legacy);if(p&&typeof p==='object'&&(Object.prototype.hasOwnProperty.call(p,'archives')||p.seq)){delete p.archives;p.seq='';localStorage.setItem('skyeye.web.v010',JSON.stringify(p))}}catch(e){/* preserve unreadable legacy data */}}$('storageStatus').textContent='｜本機保存';return true}catch(e){$('storageStatus').textContent='｜保存失敗';note('本機保存失敗');return false}}
 const roadnames=['棋盤路','大路','大眼仔','小路','曱甴路'];for(let [i,n] of roadnames.entries()){let p=el('article',null,'road'),r=el('div',null,'roadscroll');r.id='road'+i;p.append(el('h2',n),r);$('roads').append(p)}
@@ -428,7 +430,7 @@ async function home(){
     const pairRecent=state.Pairs.slice(-16);
     $('treasureContext').textContent=[
       pairRecent.some(value=>value>0)?pairRank(pairRecent):'',
-      options.treasures?sideObservation(seq,state.Pairs):''
+      options.treasures?sideObservation(seq):''
     ].filter(Boolean).join('｜');
     for(let i=0;i<5;i++){
       const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
