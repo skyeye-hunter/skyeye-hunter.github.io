@@ -14,7 +14,7 @@
     INVALID_CODE: '序號無效，請確認輸入內容。',
     NOT_ACTIVATED: '此序號尚未開通。請輸入序號並按「開通此網路」。',
     ACTIVATION_REQUIRED: '目前公開 IP 尚未綁定。請輸入序號，手動開通第二個 IP。',
-    IP_LIMIT: '此序號已綁定兩個公開 IP。請回到已綁定的網路，或聯絡管理員重置。',
+    IP_LIMIT: '此序號已達公開 IP 綁定上限。請回到已綁定的網路，或聯絡管理員重置。',
     IP_UNAVAILABLE: '無法確認目前的公開 IP，請重新連線。',
     REVOKED: '此序號已停權，請聯絡管理員。',
     EXPIRED: '此序號已到期，請續期或輸入新的序號。',
@@ -65,7 +65,7 @@
       }
       if (!Number.isSafeInteger(result.expiresAt) ||
           !Number.isSafeInteger(result.serverTime) ||
-          result.ipLimit !== 2 || ![1, 2].includes(result.ipUsed)) {
+          ![2, 3].includes(result.ipLimit) || !Number.isInteger(result.ipUsed) || result.ipUsed < 1 || result.ipUsed > result.ipLimit) {
         expires = 0;
         lock(errors.SERVICE_ERROR);
         return;
