@@ -14,17 +14,17 @@ function defaultSettings(){
   const s=clone(meta.settings);
   s.Mode='observe';
   s.Retry.Enabled=false;
-  const capital=200000;
+  const capital=200000, min=50;
   const dualLoss=['1','2','4','8','16','35.5'];
   Object.assign(s.Funds,{
     Kind:'dual27',
     Direction:0,
     Capital:capital,
-    Flat:automaticBaseQuote('dual27',capital,dualLoss).base,
+    Flat:automaticBaseQuote('dual27',capital,dualLoss,min).base,
     ManualFlat:s.Funds.Flat,
     Target:capital/2,
     Stop:capital,
-    Min:50,
+    Min:min,
     Max:250000,
     planned:0,
     DualWin:['1','1','2','4','2','4','8','4','8','16','8','16','32'],
@@ -642,7 +642,7 @@ function scaledMultiplier(value){
   return scaled>0n&&scaled<=100000n*multiplierScale?scaled:null;
 }
 
-function automaticBaseQuote(kind,capital,multipliers=[]){
+function automaticBaseQuote(kind,capital,multipliers=[],min){
   if(!Number.isSafeInteger(capital)||capital<=0||capital>1000000000)return null;
   if(kind==='win99'){
     const base=Math.floor(capital/20);
@@ -652,7 +652,8 @@ function automaticBaseQuote(kind,capital,multipliers=[]){
   const scaled=multipliers.map(scaledMultiplier);
   if(scaled.includes(null))return null;
   const total=scaled.reduce((sum,value)=>sum+value,0n);
-  const base=BigInt(capital)*multiplierScale/(30n*total)*10n;
+  const unit=kind==='dual27' && min>=1 && min<10 ? 1n : 10n;
+  const base=BigInt(capital)*multiplierScale/(3n*total*unit)*unit;
   return {base:Number(base),first:kind==='loss00'?Number(base*scaled[0]/multiplierScale):Number(base)};
 }
 
@@ -661,7 +662,7 @@ function updateAutomaticBase(kind){
   const capital=Number($('fCapital').value);
   const lossId=lossMultiplierField[kind];
   const multipliers=lossId?seqList($(lossId)?.value||''):[];
-  const quote=automaticBaseQuote(kind,capital,multipliers);
+  const quote=automaticBaseQuote(kind,capital,multipliers,Number($('fMin').value));
   $('fFlat').value=quote?.base??'';
   return quote;
 }
@@ -688,7 +689,9 @@ function fundForm(){
   }
   specialForm();
   if(automatic){
-    const hint=f.Kind==='win99'?'基本注額＝操作金 ÷ 20，向下取整數。':'基本注額＝操作金 ÷ 負追倍率總和 ÷ 3，向下取到十位。';
+    const hint=f.Kind==='win99'?'基本注額＝操作金 ÷ 20，向下取整數。'
+      :f.Kind==='dual27'?'基本注額＝操作金 ÷ 負追倍率總和 ÷ 3。最低限紅 1～9 時向下取到個位，10 以上向下取到十位。'
+      :'基本注額＝操作金 ÷ 負追倍率總和 ÷ 3，向下取到十位。';
     $('fundHelp').textContent=hint+'\n'+$('fundHelp').textContent;
   }
   showFundValidation();
