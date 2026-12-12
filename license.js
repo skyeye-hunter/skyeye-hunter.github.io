@@ -2,6 +2,7 @@
 
 (() => {
   const endpoint = 'https://skyeye-license.xieboss1942.workers.dev';
+  const retryDelay = 30000;
   const savedKey = 'skyeye.p8.preview.license';
   const serialPattern = /^(?:[A-HJ-NP-Z2-9]{12}|SEH-(?:[A-F0-9]{8}-){3}[A-F0-9]{8})$/;
   const byId = id => document.getElementById(id);
@@ -13,12 +14,12 @@
   const errors = {
     INVALID_CODE: '序號無效，請確認輸入內容。',
     NOT_ACTIVATED: '此序號尚未開通。請輸入序號並按「開通此網路」。',
-    ACTIVATION_REQUIRED: '目前公開 IP 尚未綁定。請輸入序號，手動開通第二個 IP。',
+    ACTIVATION_REQUIRED: '目前公開 IP 尚未綁定。請輸入序號，開通此網路。',
     IP_LIMIT: '此序號已達公開 IP 綁定上限。請回到已綁定的網路，或聯絡管理員重置。',
     IP_UNAVAILABLE: '無法確認目前的公開 IP，請重新連線。',
     REVOKED: '此序號已停權，請聯絡管理員。',
     EXPIRED: '此序號已到期，請續期或輸入新的序號。',
-    NETWORK: '目前無法連線驗證授權，請確認網路連線。',
+    NETWORK: '目前無法連線驗證授權。網路恢復後會自動重試。',
     SERVICE_ERROR: '授權服務暫時無法驗證，請稍後再試。'
   };
   let code = '';
@@ -26,6 +27,8 @@
   if (!serialPattern.test(code)) code = '';
 
   let expires = 0;
+  let monotonicExpiry = 0;
+  let nextVerify = 0;
   let pending;
   let startApp;
   window.skyeyeLicenseReady = new Promise(resolve => { startApp = resolve; });
@@ -39,13 +42,16 @@
     message.textContent = text;
   }
 
-  async function validate(path, serial, blocking) {
+  const isCurrent = () => expires > Date.now() && monotonicExpiry > performance.now();
+
+  async function validate(path, serial) {
     if (pending || !serialPattern.test(serial)) return;
-    if (blocking) lock('正在驗證序號與目前網路…');
+    if (path === '/activate') lock('正在驗證序號與目前網路…');
     const controller = new AbortController();
     pending = controller;
     submit.disabled = true;
     const started = Date.now();
+    const monotonicStart = performance.now();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetch(endpoint + path, {
@@ -70,8 +76,10 @@
         lock(errors.SERVICE_ERROR);
         return;
       }
-      expires = started + (result.expiresAt - result.serverTime) * 1000;
-      if (expires <= Date.now()) {
+      const validFor = (result.expiresAt - result.serverTime) * 1000;
+      expires = started + validFor;
+      monotonicExpiry = monotonicStart + validFor;
+      if (!isCurrent()) {
         expires = 0;
         lock(errors.EXPIRED);
         return;
@@ -94,6 +102,7 @@
       if (pending === controller) {
         pending = undefined;
         submit.disabled = false;
+        nextVerify = performance.now() + retryDelay;
       }
     }
   }
@@ -105,41 +114,41 @@
       message.textContent = errors.INVALID_CODE;
       return;
     }
-    void validate('/activate', serial, true);
+    void validate('/activate', serial);
   });
 
-  const verify = blocking => {
-    if (code) void validate('/verify', code, blocking);
-  };
-  const resume = () => {
-    if (!document.hidden) verify(true);
-  };
-  document.addEventListener('visibilitychange', resume);
-  window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
-  window.addEventListener('online', () => verify(true));
-  navigator.connection?.addEventListener('change', resume);
-  window.addEventListener('offline', () => {
-    pending?.abort();
-    pending = undefined;
-    submit.disabled = false;
-    expires = 0;
-    lock(errors.NETWORK);
-  });
-  setInterval(() => {
-    if (expires && expires <= Date.now()) {
+  function checkLicense() {
+    if (isCurrent()) return;
+    if (expires) {
       expires = 0;
-      pending?.abort();
-      pending = undefined;
-      submit.disabled = false;
+      nextVerify = 0;
       lock(errors.EXPIRED);
     }
-  }, 1000);
-  setInterval(() => {
-    if (expires && !document.hidden) verify(false);
-  }, 30000);
+    if (!code || pending || document.hidden || navigator.onLine === false ||
+        performance.now() < nextVerify) return;
+    void validate('/verify', code);
+  }
+
+  function resume() {
+    if (document.hidden) return;
+    checkLicense();
+  }
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('pageshow', resume);
+  window.addEventListener('online', () => {
+    if (!isCurrent()) nextVerify = 0;
+    checkLicense();
+  });
+  navigator.connection?.addEventListener('change', resume);
+  window.addEventListener('offline', () => {
+    if (!expires && code) lock(errors.NETWORK);
+    checkLicense();
+  });
+  setInterval(checkLicense, 1000);
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(error => console.error('頁面快取未啟用', error));
   }
-  verify(true);
+  if (code && navigator.onLine === false) lock(errors.NETWORK);
+  checkLicense();
 })();
