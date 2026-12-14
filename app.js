@@ -567,11 +567,12 @@ function renderRoundAmount(quote, amounts, fixedDirection) {
     : quote.ActualSide ? quote.State.Paused || '未達配注條件' : '';
 }
 
+function allowLuckySix(quote){return quote.ActualSide!==80}
 function renderTreasureSignal(sequence,pairs,quote,settings,next) {
   const ball=$('treasureDirection'), details=$('treasureQuote');
   const active=patternOptions(settings).treasures;
   const signal=readSignals(sideMarks(sequence,pairs,state.Points),sequence.length,state.LegacyShoe?null:settings.SideRules,!!state.LegacyShoe);
-  if(state.LegacyShoe){signal.patterns[2]=[];signal.lucky=false}
+  if(state.LegacyShoe||!allowLuckySix(quote)){signal.patterns[2]=[];signal.lucky=false}
   const {tie,pair,lucky,patterns}=signal;
   const amounts=!active?emptySide():state.LegacyShoe?treasureQuote(signal,quote,settings.Funds):stepQuote(signal,quote,settings.Funds,next);
   const title=[tie&&pair?'三寶':tie?'和':pair?'對子':'',lucky?'幸運6':''].filter(Boolean).join('＋');
@@ -800,7 +801,7 @@ async function home(){
       board.replaceChildren(svg);
       board.scrollLeft=board.scrollWidth;
     }
-    const notices=plays?.byRound.at(-1)||[];
+    const notices=(plays?.byRound.at(-1)||[]).filter(n=>n.target!=='S'||allowLuckySix(quote));
     const graphic=current.votes.find(v=>v.key==='graphics');
     const rows=signalDetails(current.votes,r.decision,notices);
     for(const n of notices){
