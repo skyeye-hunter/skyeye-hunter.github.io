@@ -5,16 +5,153 @@ await window.skyeyeLicenseReady;
 const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x},clone=x=>JSON.parse(JSON.stringify(x)),name=v=>({66:'莊',80:'閒',84:'和',82:'紅',85:'藍'}[v]||'觀望');let timer;
 function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,4500)}
 try{const go=new Go();const response=await fetch('./engine.wasm');if(!response.ok)throw Error('核心下載失敗 '+response.status);const module=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);go.run(module.instance).catch(e=>note(e.message));for(let i=0;!window.skyeyeCall&&i<100;i++)await new Promise(r=>setTimeout(r,20));if(!window.skyeyeCall)throw Error('核心啟動失敗')}catch(e){$('loading').textContent=e.message;return}
-const call=(op,extra={})=>{let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='精選三項';
+const dragonPairs=[['大路/BLB','大路/BLP'],...['大眼仔','小路','曱甴路'].map(n=>[n+'/'+n+'/DLR',n+'/'+n+'/DLU'])];
+function jointKeys(keys){
+  const set=new Set(keys);
+  for(const pair of dragonPairs)if(pair.some(k=>set.has(k)))pair.forEach(k=>set.add(k));
+  return [...set];
+}
+function foldDragons(cards){
+  const byKey=new Map(cards.map(c=>[c.rule.Key,c]));
+  for(const pair of dragonPairs){
+    const [a,b]=pair.map(k=>byKey.get(k));if(!a||!b)continue;
+    const stat={};for(const k of ['W','L','T'])stat[k]=a.stat[k]+b.stat[k];
+    byKey.set(pair[0],{...a,rule:{...a.rule,Name:'長龍'},stat,dragon:pair,second:b.card});
+    byKey.delete(pair[1]);
+  }
+  return [...byKey.values()];
+}
+const playSources=['大路','大眼仔','小路','曱甴路'];
+const playNames={B:'莊',P:'閒',T:'和',S:'幸運6',A:'莊對',D:'閒對',X:'任一對子'};
+function playKey(p){return 'Play/'+p.ID}
+function initPlays(s){
+  if(Array.isArray(s.Plays))return;
+  s.Plays=[
+    {ID:'pants',Name:'內褲圖形',Pattern:'BPPBB',Steps:'PP'},
+    {ID:'steps',Name:'樓梯接單雙走圖',Pattern:'BPPBBBPB',Steps:'B'}
+  ].map(p=>({...p,Source:'四路套用',Mirror:true,Kind:'chain'}));
+  s.Keys=[...new Set([...(s.Keys||[]),...s.Plays.map(playKey)])];
+}
+function nativeSettings(s){
+  if(!s?.Plays)return s;
+  const {Plays,Keys,...rest}=s;
+  return {...rest,Keys:Keys.filter(k=>!k.startsWith('Play/'))};
+}
+function flipPlay(c){return ({B:'P',P:'B',A:'D',D:'A'})[c]||c}
+function playHit(c,e){
+  if(c==='?')return true;
+  if(c==='S')return e.six;
+  if('ADX'.includes(c))return Number.isInteger(e.pair)?!!(e.pair&({A:1,D:2,X:3})[c]):null;
+  return e.side===c;
+}
+function playHistory(seq,settings,all=false){
+  const enabled=settings.Plays.filter(p=>all||settings.Keys.includes(playKey(p)));
+  const byRound=Array.from({length:seq.length+1},()=>[]),stats={};
+  if(!enabled.length)return {byRound,stats};
+  const roads=Array.from({length:5},()=>[]),columns=[];
+  // Simulate a possible continuation to convert derived red/blue into banker/player.
+  function ask(side,k){
+    if(k===0||k===4)return side;
+    const stay=columns.at(-1)?.side===side;
+    if(stay){
+      const prior=columns.at(-1-k);
+      if(!prior)return '';
+      return columns.at(-1).len===prior.len?'P':'B';
+    }
+    const prior=columns.at(-1-k);
+    return prior?(columns.at(-1).len===prior.len?'B':'P'):'';
+  }
+  const streams=enabled.flatMap(p=>{
+    stats[p.ID]={W:0,L:0,T:0};
+    return (p.Source==='四路套用'?[0,1,2,3]:[p.Source==='棋盤路'?4:playSources.indexOf(p.Source)]).map(k=>({p,k,last:0,step:-1}));
+  });
+  function fits(p,events,mirror){
+    if(p.Kind==='chain'){
+      const start=events.length-p.Pattern.length;
+      return start>=0&&Array.from(p.Pattern).every((v,j)=>playHit(mirror?flipPlay(v):v,events[start+j])===true);
+    }
+    const anchor=p.Targets[0].at;
+    return Array.from(p.Pattern).every((v,i)=>{
+      if(v==='?')return true;
+      const pos=events.length+i-anchor;
+      if(pos<0||pos>=events.length||pos%6!==events.length%6+i%6-anchor%6)return false;
+      return playHit(mirror?flipPlay(v):v,events[pos])===true;
+    });
+  }
+  for(let i=0;i<=seq.length;i++){
+    const e={side:seq[i],pair:state.Pairs[i],six:seq[i]!=='B'?false:state.Points[i]===6?true:state.SixKnown[i]?false:null};
+    for(const stream of streams){
+      const {p,k}=stream,events=roads[k],st=stats[p.ID];
+      const fresh=events.length!==stream.last;stream.last=events.length;
+      if(i<SkyEyeVotes.openingRounds||i<(state.BeforePlays||0))continue;
+      if(stream.step<0&&fresh){
+        const mirror=!fits(p,events,false);
+        if(mirror&&(!p.Mirror||!fits(p,events,true)))continue;
+        stream.mirror=mirror;stream.step=0;
+      }
+      if(stream.step<0)continue;
+      const wanted=p.Steps[stream.step],v=stream.mirror?flipPlay(wanted):wanted;
+      let target=v;
+      if(k>0&&k<4&&'BP'.includes(v)){
+        const options=['B','P'].filter(x=>ask(x,k)===v);
+        if(options.length!==1){stream.step=-1;continue}
+        target=options[0];
+      }
+      byRound[i].push({id:p.ID,title:p.Name,source:k===4?'棋盤路':playSources[k],target,turn:stream.step+1,total:p.Steps.length});
+      if(i===seq.length)continue;
+      if('BP'.includes(target)&&e.side==='T'){st.T++;continue}
+      const hit=playHit(target,e);
+      if(hit===null){stream.step=-1;continue}
+      st[hit?'W':'L']++;
+      if(hit||++stream.step>=p.Steps.length)stream.step=-1;
+    }
+    if(i===seq.length)break;
+    roads[4].push(e);
+    if(e.side==='T')continue;
+    for(let k=1;k<4;k++){const side=ask(e.side,k);if(side)roads[k].push({...e,side,six:e.side==='B'?e.six:false})}
+    roads[0].push(e);
+    if(columns.at(-1)?.side===e.side)columns.at(-1).len++;
+    else columns.push({side:e.side,len:1});
+  }
+  return {byRound,stats};
+}
+function playDecision(base,events,mode){
+  const extra=events.filter(x=>'BP'.includes(x.target));
+  if(!extra.length)return base.Side;
+  const pick=xs=>{const v=xs.reduce((a,x)=>a+(x.target==='B'?1:-1),0);return v>0?66:v<0?80:0};
+  const primary=({bead:'棋盤路',bigPriority:'大路',eye:'大眼仔',small:'小路',roach:'曱甴路'})[mode];
+  if(primary){
+    const first=extra.filter(x=>x.source===primary);
+    if(first.length&&!base.Side)return pick(first);
+    if(!first.length&&base.Side)return base.Side;
+  }
+  const votes=[...extra];
+  if(base.Side)votes.push({target:String.fromCharCode(base.Side)});
+  if(mode==='observe'&&((base.B&&base.P)||new Set(votes.map(x=>x.target)).size>1))return 0;
+  return pick(votes);
+}
+function playCaption(p){
+  const names=x=>Array.from(x,c=>playNames[c]||'·').join(' ');
+  return p.Source+' ｜ '+(p.Kind==='chain'?names(p.Pattern):'多格圖形')+' → '+names(p.Steps)+' ｜ 中一次停'+(p.Mirror?' ｜ 含鏡像':'');
+}
+function playCatalog(){
+  const {stats}=playHistory(state.Sequence,draft,true);
+  for(const p of draft.Plays){
+    const card={Sequence:p.Kind==='chain'?p.Pattern.replace(/[^BP]/g,''):'',Caption:playCaption(p),Kind:0};
+    catalog.cards.push({rule:{Key:playKey(p),Name:p.Name,Category:'我的自訂'},card,stat:stats[p.ID]});
+  }
+}
+
+const call=(op,extra={})=>{if(extra.Settings)extra.Settings=nativeSettings(extra.Settings);let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='精選三項';
 const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
 const factoryFundPercents={TargetPct:50,StopPct:100};
 const multiplierPrecision=24;
 const multiplierScale=10n**BigInt(multiplierPrecision);
 
-const sideNames=['橫向雙點','直向連線・跟龍','對角雙點','斜線','單跳','雙跳','鄰近格','長方形缺角','平行四邊形缺角','等腰三角形缺角','階梯','整列重複','鏡像排列'];
+const sideNames=['橫向雙點','直向連線・跟龍','斜向連線・跟龍','單跳','雙跳','鄰近格','長方形缺角','平行四邊形缺角','等腰三角形缺角','階梯','整列重複','鏡像排列'];
 function migrateSides(rules){
   if(!Array.isArray(rules)||rules.length!==3||!rules.every(Array.isArray))return newSides();
-  return rules.map(items=>[...new Set(items.map(n=>n==='長龍'||n==='直向連線'?'直向連線・跟龍':n).filter(n=>sideNames.includes(n)))]);
+  return rules.map(items=>[...new Set(items.map(n=>n==='對角雙點'||n==='斜線'?'斜向連線・跟龍':n==='長龍'||n==='直向連線'?'直向連線・跟龍':n).filter(n=>sideNames.includes(n)))]);
 }
 function defaultSettings(){
   const s=clone(meta.settings);
@@ -39,13 +176,13 @@ function defaultSettings(){
   });
   s.Funds.Chip.AutoLock=0;
   s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,!['first','formation'].includes(key)]));
-  s.Keys=['小路/小路/DLU','曱甴路/曱甴路/D09','曱甴路/曱甴路/DLR'];
+  s.Keys=jointKeys(['小路/小路/DLU','曱甴路/曱甴路/D09','曱甴路/曱甴路/DLR']);
   s.SideRules=newSides();
-  s.SideMode='steps';
+  s.SideMode='steps';initPlays(s);
   return s;
 }
 let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
-function normalize(s){
+function normalize(s){initPlays(s);s.Keys=jointKeys(s.Keys);
   s.SideRules=migrateSides(s.SideRules);
   if(!['steps','observe'].includes(s.SideMode))s.SideMode='steps';
   s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||clone(meta.settings.Funds.DualWin);s.Funds.DualLoss=s.Funds.DualLoss||clone(meta.settings.Funds.DualLoss);if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=clone(meta.settings.Funds.Chip);return s}
@@ -79,15 +216,19 @@ try {
       state.LegacyShoe=!!state.Sequence&&(saved.LegacyShoe===true||!saved.Settings?.SideRules);
     }
     else note('舊牌路無法讀取');
-    if(validRoad && saved.SideVersion!==143 && state.Sequence && !state.LegacyShoe && Array.isArray(saved.Settings?.SideRules)){
+    if(validRoad && !(saved.SideVersion>=143) && state.Sequence && !state.LegacyShoe && Array.isArray(saved.Settings?.SideRules)){
       state.Pre143={until:state.Sequence.length,rules:clone(saved.Settings.SideRules)};
+    }
+    if(validRoad && state.Sequence && !saved.Settings?.Plays)state.BeforePlays=state.Sequence.length;
+    if(validRoad && saved.SideVersion===143 && state.Sequence && !state.LegacyShoe && Array.isArray(saved.Settings?.SideRules)){
+      state.Pre144={until:state.Sequence.length,rules:clone(saved.Settings.SideRules)};
     }
     try {state.Settings=validate(saved.Settings);}
     catch(error) {note('舊設定無法讀取：'+error.message);}
     delete state.Archives;
   }
 } catch(error) {note('本機資料無法讀取：'+error.message);}
-state.SideVersion=143;
+state.SideVersion=144;
 normalize(state.Settings);
 try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局；不再保留封存紀錄。')}}}catch(e){note('舊網頁資料未移轉')}
 state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
@@ -150,7 +291,7 @@ function treasureCompletion(at) {
   ].filter(([matched])=>matched).map(([,label])=>label);
 }
 
-function treasurePatterns(marks,priorRules=false) {
+function treasurePatterns(marks,priorRules=false,oldDiagonal=priorRules) {
   const follow=!priorRules && marks.length>=2 && marks.at(-1)===true && marks.at(-2)===true;
   if(marks.length<4)return follow?['直向連線・跟龍']:[];
   const rowCount=6, next=marks.length;
@@ -169,8 +310,10 @@ function treasurePatterns(marks,priorRules=false) {
   if(follow)matches.push('直向連線・跟龍');
   if(priorRules)line('直向連線',0,-1,[true,true,true]);
   for(const [name,dr] of [['右上',1],['右下',-1]]) {
-    line(name+'對角雙點',-1,dr,[true,true]);
-    line(name+'斜線',-1,dr,[true,true,true],true);
+    if(oldDiagonal){
+      line(name+'對角雙點',-1,dr,[true,true]);
+      line(name+'斜線',-1,dr,[true,true,true],true);
+    }else line(name+'斜向連線・跟龍',-1,dr,[true,true],true);
   }
   for(const [name,dc,dr] of [['橫向',-1,0],['直向',0,-1],['右上斜',-1,1],['右下斜',-1,-1]]) {
     line(name+'單跳',dc,dr,[false,true,false,true]);
@@ -193,8 +336,9 @@ function treasurePatterns(marks,priorRules=false) {
 
 const sideLabels=['和局','對子','幸運6'];
 
-function newSides(){return [[...sideNames],['直向連線・跟龍','對角雙點','長方形缺角'],[...sideNames]]}
+function newSides(){return [[...sideNames],['直向連線・跟龍','斜向連線・跟龍','長方形缺角'],[...sideNames]]}
 function sideGroup(n){
+  if(n.endsWith('斜向連線・跟龍'))return '斜向連線・跟龍';
   if(n.endsWith('對角雙點'))return '對角雙點';
   for(const key of ['單跳','雙跳','斜線'])if(n.endsWith(key))return key;
   return n;
@@ -203,8 +347,8 @@ function sideMarks(seq,pairs,points){
   return [Array.from(seq,x=>x==='T'),Array.from(seq,(_,i)=>Number.isInteger(pairs[i])?pairs[i]>0:undefined),
     Array.from(seq,(x,i)=>x!=='B'?false:points[i]==null&&!state.SixKnown[i]?undefined:points[i]===6)];
 }
-function readSignals(marks,i,selected,previous=false){
-  const patterns=marks.map((a,k)=>i<treasureStart?[]:treasurePatterns(a.slice(0,i),previous).filter(n=>!selected||selected[k].includes(sideGroup(n))));
+function readSignals(marks,i,selected,previous=false,oldDiagonal=previous){
+  const patterns=marks.map((a,k)=>i<treasureStart?[]:treasurePatterns(a.slice(0,i),previous,oldDiagonal).filter(n=>!selected||selected[k].includes(sideGroup(n))));
   return {tie:!!patterns[0].length,pair:!!patterns[1].length,lucky:!!patterns[2].length,patterns};
 }
 function sideStats(){
@@ -222,8 +366,7 @@ function sideStats(){
 const sideExamples={
   '橫向雙點':['同一橫排連續兩格出現。','oo+'],
   '直向連線・跟龍':['連續兩局出現，從下一局起持續提示。跨欄延續，未出現即停止。','o/o/+','o/o/o/o/+'],
-  '對角雙點':['沿右上或右下方向連續兩格出現。','o../.o./..+','..+/.o./o..'],
-  '斜線':['沿斜線連續三格以上出現。','o.../.o../..o./...+','...+/..o./.o../o...'],
+  '斜向連線・跟龍':['沿右上或右下連續兩格後，提示同方向下一格，直到中斷或到達邊界。','o../.o./..+','...+/..o./.o../o...'],
   '單跳':['沿同一方向，出現一格、空一格，重複兩次。','o.o.+'],
   '雙跳':['沿同一方向，連續出現兩格後空兩格。','oo..+'],
   '鄰近格':['上方與左方出現，左上方未出現。','.o/o+'],
@@ -384,7 +527,9 @@ function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
     if(index>=treasureStart){
       const prefix=sequence.slice(0,index);
       const prior=index<state.Pre143?.until;
-      const signal=readSignals(marks,index,state.LegacyShoe?null:prior?state.Pre143.rules:state.Settings.SideRules,!!state.LegacyShoe||prior);
+      const priorDiagonal=index<state.Pre144?.until;
+      const signal=readSignals(marks,index,state.LegacyShoe?null:prior?state.Pre143.rules:priorDiagonal?state.Pre144.rules:state.Settings.SideRules,
+        !!state.LegacyShoe||prior,!!state.LegacyShoe||prior||priorDiagonal);
       if(signal.pair || (signal.tie && row.Stake>0 && (row.Side===66 || row.Side===80))){
         const opening={Stake:String(row.Stake),ActualSide:row.Side,
           State:{...fundStateAt(prefix),PNL:mainPNL+sidePNL}};
@@ -455,6 +600,26 @@ function svgRoad(cells,kind,cols,rows=6,mini=false){const NS='http://www.w3.org/
   n('text',{x,y:y+3.4,'text-anchor':'middle','font-size':9,'font-weight':700,fill:'#fff',opacity}).textContent=c.V===66&&state.Points[c.C*6+c.R]===6?'6':name(c.V);
 }if(c.Ties){n('line',{x1:x-7,y1:y+7,x2:x+7,y2:y-7,stroke:'#37a97b','stroke-width':2});if(c.Ties>1)n('text',{x:x+4,y:y-3,'font-size':8,fill:'var(--text)'}).textContent=c.Ties}}return svg}
 function setRows(id,lines){let box=$(id);box.replaceChildren(...(lines.length?lines:['—']).map(t=>el('div',t,'row')))}
+function signalDetails(votes,decision,notices){
+  const rows=[];
+  for(const vote of votes){
+    if(vote.key!=='graphics'){rows.push(vote);continue}
+    const detail=new Map();
+    function add(road,pattern,suffix=''){
+      const label='圖形判斷-'+road+'-'+pattern+suffix;
+      detail.set(label,{Side:vote.Side,Source:label});
+    }
+    for(const s of decision.Signals||[]){
+      if(s.Side!==vote.Side)continue;
+      const dragon=dragonPairs.some(pair=>pair.includes(s.Source+'/'+s.ID));
+      add(s.Source==='棋盤幾何'?'棋盤路':s.Source,dragon?'長龍':s.Name);
+    }
+    for(const n of notices)if(n.target===String.fromCharCode(vote.Side))
+      add(n.source,n.title,'（'+n.turn+'/'+n.total+'）');
+    if(detail.size)rows.push(...detail.values());else rows.push(vote);
+  }
+  return rows;
+}
 function setSignalRows(signals) {
   const box=$('signals');
   if(!signals.length){setRows('signals',['等待新牌路']);return;}
@@ -472,7 +637,7 @@ function setSignalRows(signals) {
         cell.append(label);
         cell.setAttribute('aria-label',label.textContent+' → '+name(sides[sideIndex]));
       }
-      if(index===0)cell.append(el('span',`→ ${name(sides[sideIndex])}`,'signal-direction'));
+      if(vote)cell.append(el('span',`→ ${name(sides[sideIndex])}`,'signal-direction'));
       row.append(cell);
     });
     return row;
@@ -536,15 +701,15 @@ function settledRows(rows,sideSettlements) {
 let quoteGeneration=0;
 let voteCache={settings:null, graphics:new Map(),fundStates:new Map()};
 
-async function graphForecasts(sequence,settings,generation){
+async function graphForecasts(sequence,settings,generation,plays){
   const cache=voteCache.graphics, directions=[];
   for (let i=0;i<=sequence.length;i++){
     const prefix=sequence.slice(0,i);
     if(!cache.has(prefix)){
       if(cache.size>=500)cache.delete(cache.keys().next().value);
-      cache.set(prefix,call('home',{Sequence:prefix,Settings:settings}).decision.Side);
+      cache.set(prefix,call('home',{Sequence:prefix,Settings:settings}).decision);
     }
-    directions.push(cache.get(prefix));
+    directions.push(playDecision(cache.get(prefix),plays.byRound[i],settings.Mode));
     if(i>0 && i%12===0){
       await new Promise(resolve=>setTimeout(resolve,0));
       if(generation!==quoteGeneration || $('home').hidden)return null;
@@ -580,13 +745,14 @@ async function home(){
   wait.textContent='—';
   $('actualDirection').textContent='';
   $('treasureDirection').hidden=$('treasureQuote').hidden=true;
-  $('treasureContext').textContent='';
+  $('treasureContext').textContent='';$('playNotes').hidden=true;
   try {
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
     const r=call('home',{Sequence:seq,Settings:settings});
     if(voteCache.settings!==settings)voteCache={settings,graphics:new Map(),fundStates:new Map()};
-    const graphicVote=options.graphics?await graphForecasts(seq,settings,generation):()=>0;
+    const plays=options.graphics?playHistory(seq,settings):null;
+    const graphicVote=options.graphics?await graphForecasts(seq,settings,generation,plays):()=>0;
     if(!graphicVote || generation!==quoteGeneration || $('home').hidden)return;
     const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings));
     const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
@@ -619,7 +785,12 @@ async function home(){
       board.replaceChildren(svg);
       board.scrollLeft=board.scrollWidth;
     }
-    setSignalRows(current.votes);
+    const notices=plays?.byRound.at(-1)||[];
+    const graphic=current.votes.find(v=>v.key==='graphics');
+    const otherNotes=notices.filter(n=>!graphic||n.target!==String.fromCharCode(graphic.Side));
+    $('playNotes').replaceChildren(...otherNotes.map(x=>el('div',x.title+'・'+x.source+' → '+playNames[x.target]+'（'+x.turn+'/'+x.total+'）')));
+    $('playNotes').hidden=!otherNotes.length;
+    setSignalRows(signalDetails(current.votes,r.decision,notices));
     const {history,ledger}=settledRows(quote.Rows,sideReplay?.settlements);
     $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
     setRows('history',history);
@@ -670,10 +841,10 @@ function restoreFieldValues(container,values) {
 function draftSnapshot(id) {
   if(id==='fund')return {funds:draft.Funds,fields:fieldValues($('fund'))};
   readPolicy();
-  const {Keys,Rules,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo}=draft;
+  const {Keys,Rules,Plays,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo}=draft;
   const editor=edit && !$('customEditor').hidden;
-  if(editor)readEditor();
-  return {settings:{Keys,Rules,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo},
+  if(editor&&!edit.Play)readEditor();
+  return {settings:{Keys,Rules,Plays,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo},
     ...(editor?{edit,fields:fieldValues($('customEditor'))}:{})};
 }
 
@@ -734,7 +905,7 @@ function page(id) {
         render();
         if(saved.edit){
           edit=saved.edit;
-          renderEditor();
+          if(edit.Play)renderPlay();else renderEditor();
           $('customEditor').hidden=false;
           restoreFieldValues($('customEditor'),saved.fields);
         }
@@ -770,10 +941,11 @@ for(const id of ['strategy','fund']){
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key,id])=>[key,$(id).checked]));draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 $('strategyDefaults').onclick=()=>{
   const initial=defaultSettings();
+  for(const p of initial.Plays)if(!draft.Plays.some(x=>x.ID===p.ID))draft.Plays.push(p);
   Object.assign(draft,{PatternOptions:initial.PatternOptions,Keys:initial.Keys,Mode:initial.Mode,Retry:initial.Retry,SideRules:initial.SideRules,SideMode:initial.SideMode,_combo:factoryCombo});
   showPatternOptions(draft);drawSideGrid();$('mode').value=initial.Mode;$('retry').value='0';retryUI();refreshCatalog();saveDraft('strategy');
 };
-function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});renderStrategy()}
+function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});playCatalog();catalog.cards=foldDragons(catalog.cards);renderStrategy()}
 function cardVisual(c){let cells=c.Cells||[],cols=c.Cols||1,rows=c.Rows||1;if(!cells.length){let seq=c.Sequence||'';if(c.Kind===6){cells=[...seq].map((v,i)=>({C:Math.floor(i/3),R:i%3,V:v.charCodeAt(0)}));cols=Math.ceil(seq.length/3);rows=3}else{let col=0,row=0,prev='',arr=[...seq,...(c.Next?[String.fromCharCode(c.Next)]:[])];cells=arr.map((v,i)=>{if(i&&v===prev)row++;else if(i){col++;row=0}prev=v;return{C:col,R:row,V:v.charCodeAt(0),Future:i===arr.length-1&&!!c.Next}});cols=col+1;rows=Math.max(1,...cells.map(v=>v.R+1))}}return svgRoad(cells,c.Kind===4?4:c.Kind===3?3:c.Kind===5?0:1,cols,rows,true)}
 function strategyGroups(cards) {
   const byKey = new Map(cards.map(item => [item.rule.Key,item]));
@@ -803,24 +975,148 @@ function mirroredCard(card) {
   const code = value => mirror[String.fromCharCode(value)]?.charCodeAt(0) || value;
   return {...card,Sequence:(card.Sequence||'').replace(/[BPRU]/g,v=>mirror[v]),Next:code(card.Next),Cells:card.Cells?.map(cell=>({...cell,V:code(cell.V)}))};
 }
-function renderStrategy(){let a=catalog.cards,keys=new Set(draft.Keys);$('selection').textContent=`已勾選 ${keys.size}/${a.length} 項`;$('categories').replaceChildren(...meta.categories.map(n=>{let list=a.filter(x=>x.rule.Category===n),b=el('button',n+' '+list.filter(x=>keys.has(x.rule.Key)).length+'/'+list.length,n===category?'active':'');b.onclick=()=>{category=n;renderStrategy()};return b}));const groups=strategyGroups(a.filter(x=>x.rule.Category===category));
+function renderStrategy(){draft.Keys=jointKeys(draft.Keys);let a=catalog.cards,keys=new Set(draft.Keys);$('selection').textContent=`已勾選 ${a.filter(x=>keys.has(x.rule.Key)).length}/${a.length} 項`;$('categories').replaceChildren(...meta.categories.map(n=>{let list=a.filter(x=>x.rule.Category===n),b=el('button',n+' '+list.filter(x=>keys.has(x.rule.Key)).length+'/'+list.length,n===category?'active':'');b.onclick=()=>{category=n;renderStrategy()};return b}));const groups=strategyGroups(a.filter(x=>x.rule.Category===category));
 $('cards').replaceChildren(...groups.map(group=>{
-const variants=group.items.map(({rule:r,card:c,stat:s})=>{let box=el('article',null,'rule'+(keys.has(r.Key)?' selected':'')),top=el('div',null,'ruletop'),check=el('input');check.type='checkbox';check.checked=keys.has(r.Key);check.setAttribute('aria-label',r.Name);check.onchange=()=>{draft.Keys=check.checked?[...new Set([...draft.Keys,r.Key])]:draft.Keys.filter(k=>k!==r.Key);renderStrategy()};top.append(check,el('strong',r.Name),el('small',`中 ${s.W}｜掛 ${s.L}｜和 ${s.T}`));const pictures=el('div',null,'strategy-pictures');
+const variants=group.items.map(({rule:r,card:c,stat:s,dragon,second})=>{let box=el('article',null,'rule'+(keys.has(r.Key)?' selected':'')),top=el('div',null,'ruletop'),check=el('input');check.type='checkbox';check.checked=keys.has(r.Key);check.setAttribute('aria-label',r.Name);check.onchange=()=>{draft.Keys=check.checked?[...new Set([...draft.Keys,r.Key])]:draft.Keys.filter(k=>!(dragon||[r.Key]).includes(k));renderStrategy()};top.append(check,el('strong',r.Name),el('small',`中 ${s.W}｜掛 ${s.L}｜和 ${s.T}`));const pictures=el('div',null,'strategy-pictures');
+const play=draft.Plays.find(x=>playKey(x)===r.Key);
+if(play){
+ if(play.Kind==='chain'&&/^[BP]+$/.test(play.Pattern)){
+   pictures.append(cardVisual(c));if(play.Mirror)pictures.append(cardVisual(mirroredCard(c)));
+ }
+ const bar=el('div',null,'toolbar');
+ for(const [label,act] of [['編輯',()=>openPlay(play)],['複製',()=>openPlay(play,true)],['刪除',()=>{
+  if(!confirm('刪除這套自訂策略？'))return;
+  draft.Plays=draft.Plays.filter(x=>x!==play);draft.Keys=draft.Keys.filter(k=>k!==r.Key);
+  draft.Custom.forEach(p=>p.Keys=p.Keys.filter(k=>k!==r.Key));refreshCatalog()
+ }]]){
+ const b=el('button',label);b.onclick=act;bar.append(b)
+ }
+ box.append(top,pictures,el('small',c.Caption),bar);return box
+}
 pictures.append(cardVisual(c));
-if(group.items.length===1 && category!=='我的自訂' && /[BPRU]/.test(c.Sequence||'') && r.Name!=='和局聚集') pictures.append(cardVisual(mirroredCard(c)));
+if(second)pictures.append(cardVisual(second));
+if(!second && group.items.length===1 && category!=='我的自訂' && /[BPRU]/.test(c.Sequence||'') && r.Name!=='和局聚集') pictures.append(cardVisual(mirroredCard(c)));
 box.append(top,pictures,el('small',c.Caption||r.Detail));if(category==='我的自訂'){let bar=el('div',null,'toolbar'),item=draft.Rules.find(x=>(x.Source==='棋盤路'?'棋盤幾何':x.Source)+'/'+x.ID===r.Key);for(let [t,fn] of [['編輯',()=>openCustom(item)],['複製',()=>openCustom({...item,ID:'X'+Date.now(),Name:item.Name+' 副本'},true)],['刪除',()=>{if(confirm('刪除此自訂策略？')){draft.Rules=draft.Rules.filter(x=>x.ID!==item.ID);draft.Keys=draft.Keys.filter(x=>x!==r.Key);draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).filter(x=>x!==r.Key));refreshCatalog()}}]]){let b=el('button',t);b.onclick=fn;bar.append(b)}box.append(bar)}return box});
 if(variants.length===1)return variants[0];
 const box=el('article',null,'rule strategy-group'),variantsRow=el('div',null,'strategy-variants');
 variantsRow.append(...variants);
 box.append(el('strong',group.name),variantsRow);
 return box}));let old=$('preset').value;let opts=[...catalog.presets.map((p,i)=>['b'+i,p.Name]),['random','我幫你搭配'],...draft.Custom.map((p,i)=>['s'+i,p.Name])];select('preset',opts,opts.some(x=>x[0]===old)?old:opts[0][0])}
-function choose(all,on){let list=catalog.cards.filter(x=>all||x.rule.Category===category).map(x=>x.rule.Key);draft.Keys=on?[...new Set([...draft.Keys,...list])]:draft.Keys.filter(x=>!list.includes(x));renderStrategy()}
+function choose(all,on){let list=catalog.cards.filter(x=>all||x.rule.Category===category).flatMap(x=>x.dragon||[x.rule.Key]);draft.Keys=on?[...new Set([...draft.Keys,...list])]:draft.Keys.filter(x=>!list.includes(x));renderStrategy()}
 $('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){showPatternOptions(p)}if(p.SideRules){draft.SideRules=clone(p.SideRules);draft.SideMode=p.SideMode;normalize(draft);drawSideGrid()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{if(!sideSelectionValid())return;readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions),SideRules:clone(draft.SideRules),SideMode:draft.SideMode});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{if(!sideSelectionValid())return;readPolicy();validate(draft);const combo=draft._combo||'已儲存組合';delete draft._combo;applySettings('strategy',combo)}catch(e){note(e.message)}};
 function field(container,label,id,val,type='number'){let l=el('label',label),x=el('input');x.id=id;x.type=type;x.value=val??'';if(type==='number')x.step='any';l.append(x);container.append(l);return x}
 function selectLabel(container,label,id,opts,val){let l=el('label',label),x=el('select');x.id=id;select(x,opts,val);l.append(x);container.append(l);return x}
+function openPlay(p,copyMode=false){
+  edit=clone(p||{Name:'我的牌路',Source:'四路套用',Pattern:'BPP',Steps:'B',Mirror:true,Kind:'chain',Cols:8});
+  if(!p||copyMode){edit.ID='U'+Date.now();if(p)edit.Name+=' 副本'}
+  edit.Play=true;
+  renderPlay();$('customEditor').hidden=false;$('customEditor').scrollIntoView({block:'start'});
+}
+function renderPlay(){
+  const p=edit,root=$('customEditor');
+  root.replaceChildren(el('h2','自訂牌路設計器'));
+  const g=el('div',null,'formgrid');root.append(g);
+  const title=field(g,'策略名稱','pxTitle',p.Name,'text');title.oninput=()=>p.Name=title.value;
+  const kind=selectLabel(g,'設計方式','pxKind',[['chain','排列自訂'],['anchors','局部圖形・多目標']],p.Kind);
+  const src=selectLabel(g,'路圖來源','pxSource',['四路套用',...playSources,'棋盤路'].map(s=>[s,s]),p.Source);
+  src.onchange=()=>{p.Source=src.value;renderPlay()};
+  kind.onchange=()=>{
+    if(p.Kind==='anchors'&&p.Targets.length&&!confirm('切換排列會移除格位，保留目標順序。')){kind.value=p.Kind;return}
+    if(kind.value==='anchors'){
+      p.Cols=p.Cols||8;p.Targets=[];p.Pattern=p.Pattern.slice(0,p.Cols*6).padEnd(p.Cols*6,'?');
+    }else p.Pattern=p.Pattern.replaceAll('?','')||'BPP';
+    p.Kind=kind.value;renderPlay()
+  };
+  const mirror=el('label','鏡像設定 '),check=el('input');check.type='checkbox';check.checked=p.Mirror;check.onchange=()=>p.Mirror=check.checked;mirror.append(check);g.append(mirror);
+  const derived=playSources.slice(1).includes(p.Source),labels={...playNames};
+  if(derived){labels.B='紅';labels.P='藍'}
+  const opts=Object.entries(labels);
+  root.append(el('p','四路套用包含大路、大眼仔、小路及曱甴路。莊對應紅，閒對應藍。各路獨立中一次即停。和局條件請選棋盤路。'));
+  function refreshSteps(){
+    const view=$('pxSteps');
+    view.replaceChildren();
+    Array.from(p.Steps).forEach((code,i)=>{
+      const b=el('button',(i+1)+' '+labels[code]+' ×');
+      b.onclick=()=>{
+        if(p.Kind==='anchors'){p.Targets.splice(i,1);p.Steps=p.Targets.map(t=>t.code).join('');renderPlay()}
+        else{p.Steps=p.Steps.slice(0,i)+p.Steps.slice(i+1);refreshSteps()}
+      };view.append(b);
+    })
+  }
+  const steps=el('div',null,'toolbar');steps.id='pxSteps';
+  if(p.Kind==='chain'){
+    const pattern=field(g,'成立排列','pxPattern',p.Pattern,'text');
+    pattern.oninput=()=>p.Pattern=pattern.value;
+    root.append(el('small','可輸入莊閒或 B、P。和 T、幸運6 S、莊對 A、閒對 D、任一對子 X。'));
+    const tools=el('div',null,'toolbar');
+    for(const [v,n] of opts){const b=el('button','＋'+n);b.onclick=()=>{if(p.Steps.length>=72)return note('最多 72 格');p.Steps+=v;refreshSteps()};tools.append(b)}
+    root.append(tools);
+  }else{
+    const col=field(g,'棋盤欄數（1～12）','pxCols',p.Cols),tools=el('div',null,'toolbar');
+    const tool=el('select');tool.id='pxTool';
+    select(tool,[...opts.map(([v,n])=>[v,'條件・'+n]),...opts.map(([v,n])=>['@'+v,'目標・'+n]),['?','清除格子']],p.Tool||'B');
+    tool.onchange=()=>p.Tool=tool.value;
+    const resize=el('button','調整欄數'),clear=el('button','清空棋盤');
+    resize.onclick=()=>{
+      const n=Number(col.value);if(!Number.isInteger(n)||n<1||n>12)return note('欄數須 1～12');
+      if(p.Targets.some(t=>t.at>=n*6)||/[^?]/.test(p.Pattern.slice(n*6)))return note('請先清除超過新欄數的格子');
+      p.Cols=n;p.Pattern=p.Pattern.padEnd(n*6,'?').slice(0,n*6);renderPlay()
+    };
+    clear.onclick=()=>{p.Pattern='?'.repeat(p.Cols*6);p.Targets=[];p.Steps='';renderPlay()};
+    tools.append(tool,resize,clear);root.append(tools,el('small','每欄由上往下六格。先畫條件，再依提示順序點目標。第 1 格定位牌型，後續每次未中前進一格。'));
+    const board=el('div',null,'board');
+    function paint(){
+      [...board.children].forEach((b,i)=>{
+        const j=p.Targets.findIndex(t=>t.at===i),v=j<0?p.Pattern[i]:p.Targets[j].code;
+        b.textContent=(j<0?'':String(j+1)+'·')+(v==='?'?'·':labels[v]);
+        b.className=(v==='S'?'B':v==='?'?'':v)+(j<0?'':' target');
+        b.title='第'+(Math.floor(i/6)+1)+'欄第'+(i%6+1)+'格';
+      });
+    }
+    board.style.gridAutoColumns='66px';
+    for(let i=0;i<p.Cols*6;i++){
+      const b=el('button');b.onclick=()=>{
+        const v=tool.value,j=p.Targets.findIndex(t=>t.at===i),target=v.startsWith('@');
+        if(target){
+          if(j>=0)p.Targets[j].code=v[1];else p.Targets.push({at:i,code:v[1]});
+        }else if(j>=0)p.Targets.splice(j,1);
+        p.Pattern=p.Pattern.slice(0,i)+(target?'?':v)+p.Pattern.slice(i+1);
+        p.Steps=p.Targets.map(t=>t.code).join('');paint();refreshSteps()
+      };board.append(b)
+    }
+    paint();root.append(board);
+  }
+  root.append(el('strong','目標順序（點 × 移除）'),steps,el('small','莊閒遇和不扣次數。和、對子及幸運6為獨立提示，不另計配注。'));
+  refreshSteps();
+  const bar=el('div',null,'toolbar'),saveBtn=el('button','儲存策略','primary'),cancel=el('button','取消');
+  cancel.onclick=()=>{edit=null;root.hidden=true};
+  saveBtn.onclick=()=>{
+    const r=clone(p);delete r.Play;delete r.Tool;
+    r.Name=r.Name.trim();
+    r.Pattern=r.Pattern.toUpperCase().replace(/幸運[六6]/g,'S').replace(/莊對/g,'A').replace(/閒對/g,'D').replace(/對子/g,'X').replace(/[莊庄紅红R]/g,'B').replace(/[閒闲藍蓝U]/g,'P').replace(/和/g,'T').replace(/6/g,'S').replace(/[\s,，、]/g,'');
+    if(!r.Name||!r.Steps||!/[BPTASDX]/.test(r.Pattern)||!/^[BPTASDX?]+$/.test(r.Pattern))return note('請填名稱、有效條件及至少一個目標');
+    if(r.Pattern.includes('T')&&r.Source!=='棋盤路')return note('和局條件請選棋盤路');
+    if(r.Kind==='anchors'&&(!r.Targets.length||/[^?]/.test(r.Pattern.slice(r.Targets[0].at))))return note('所有條件須位於第 1 個目標之前');
+    const old=draft.Plays.findIndex(x=>x.ID===r.ID);
+    if(old<0)draft.Plays.push(r);else draft.Plays[old]=r;
+    draft.Keys=[...new Set([...draft.Keys,playKey(r)])];category='我的自訂';cancel.onclick();refreshCatalog()
+  };
+  bar.append(cancel,saveBtn);
+  if(!draft.Plays.some(x=>x.ID===p.ID)){
+    const old=el('button','原版單格／整盤模板');old.onclick=()=>openCustom();bar.append(old)
+  }
+  root.append(bar)
+}
+
 function openCustom(item,copyMode=false){edit=clone(item||{ID:'X'+Date.now(),Name:'我的牌路',Source:'大路',Kind:'sequence',Pattern:'BPP',Next:66,Mirror:true,Cols:8,Target:-1,Start:0,Min:3});edit._old=copyMode?'':item?.ID||'';renderEditor();$('customEditor').hidden=false;$('customEditor').scrollIntoView({block:'start'})}
 function readEditor(){edit.Name=$('edName').value;edit.Kind=$('edKind').value;edit.Source=$('edSource').value;edit.Next=Number($('edNext').value);edit.Mirror=$('edMirror').checked;if($('edPattern'))edit.Pattern=$('edPattern').value.toUpperCase().replace(/[莊庄]/g,'B').replace(/[閒闲]/g,'P').replace(/和/g,'T').replace(/[紅红]/g,'R').replace(/[藍蓝]/g,'U').replace(/[\s,，、]/g,'');if($('edStart'))edit.Start=Number($('edStart').value);if($('edMin'))edit.Min=Number($('edMin').value)}
-function renderEditor(){let p=$('customEditor');p.replaceChildren(el('h2','自訂牌路設計器'));let g=el('div',null,'formgrid');p.append(g);field(g,'策略名稱','edName',edit.Name,'text');let kind=selectLabel(g,'設計方式','edKind',[['sequence','排列自訂'],['geometry','局部圖形（棋盤）'],['board','整盤模板（棋盤）']],edit.Kind);let source=selectLabel(g,'路圖來源','edSource',roadnames.map(x=>[x,x]),edit.Source);source.disabled=edit.Kind!=='sequence';let derived=['大眼仔','小路','曱甴路'].includes(edit.Source),next=selectLabel(g,'下一格方向','edNext',derived?[[82,'紅'],[85,'藍']]:[[66,'莊'],[80,'閒']],edit.Next);if(!next.value)next.selectedIndex=0;let m=el('label','鏡像設定'),ck=el('input');ck.type='checkbox';ck.id='edMirror';ck.checked=edit.Mirror;m.append(ck);g.append(m);kind.onchange=()=>{readEditor();if(edit.Kind!=='sequence'){edit.Source='棋盤路';edit.Next=66;if(edit.Pattern.length!==edit.Cols*6||!/^[BPT?]+$/.test(edit.Pattern)){edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1}}else{edit.Pattern='BPP';edit.Next=66}renderEditor()};source.onchange=()=>{readEditor();edit.Next=['大眼仔','小路','曱甴路'].includes(edit.Source)?82:66;renderEditor()};if(edit.Kind==='sequence')field(g,'成立排列','edPattern',edit.Pattern,'text');else{let col=field(g,'棋盤欄數（1～12）','edCols',edit.Cols);if(edit.Kind==='board'){field(g,'固定起始局（0＝動態）','edStart',edit.Start);field(g,'最少比對格數','edMin',edit.Min)}let tools=el('div',null,'toolbar'),tool=el('select');select(tool,[['B','莊'],['P','閒'],['T','和'],['?','清除'],['target','設定目標格']],'B');let resize=el('button','調整欄數'),clear=el('button','清空棋盤');resize.onclick=()=>{readEditor();let n=Number(col.value);if(!Number.isInteger(n)||n<1||n>12)return note('欄數須1～12');edit.Cols=n;edit.Pattern=edit.Pattern.padEnd(n*6,'?').slice(0,n*6);if(edit.Target>=n*6)edit.Target=-1;renderEditor()};clear.onclick=()=>{readEditor();edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1;renderEditor()};tools.append(tool,resize,clear);p.append(tools);let board=el('div',null,'board');for(let i=0;i<edit.Cols*6;i++){let v=edit.Pattern[i]||'?',b=el('button',i===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0)),(v==='?'?'':v)+(i===edit.Target?' target':''));b.onclick=()=>{let a=[...edit.Pattern];if(tool.value==='target'){if(edit.Kind!=='geometry')return note('整盤不需設定目標格');edit.Target=i;a[i]='?'}else{a[i]=tool.value;if(i===edit.Target&&tool.value!=='?')edit.Target=-1}edit.Pattern=a.join('');[...board.children].forEach((x,j)=>{let v=edit.Pattern[j];x.textContent=j===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0));x.className=(v==='?'?'':v)+(j===edit.Target?' target':'')})};board.append(b)}p.append(board,el('small','左上開始，每欄由上至下；空白＝不限制。'))}let bar=el('div',null,'toolbar'),apply=el('button','儲存策略','primary'),cancel=el('button','取消');cancel.onclick=()=>{$('customEditor').hidden=true;edit=null};apply.onclick=()=>{try{readEditor();let r=clone(edit);delete r._old;if(r.Kind==='board'){r.Next=0;r.Target=-1}call('validateRule',{Rule:r,Settings:draft});let old=draft.Rules.find(x=>x.ID===edit._old);if(old){let k=(old.Source==='棋盤路'?'棋盤幾何':old.Source)+'/'+old.ID;draft.Keys=draft.Keys.filter(x=>x!==k);let nk=(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID;draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).map(x=>x===k?nk:x));draft.Rules=draft.Rules.filter(x=>x.ID!==old.ID)}draft.Rules.push(r);draft.Keys=[...new Set([...draft.Keys,(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID])];category='我的自訂';$('customEditor').hidden=true;edit=null;refreshCatalog()}catch(e){note(e.message)}};bar.append(cancel,apply);p.append(bar)}$('addCustom').onclick=()=>openCustom();
+function renderEditor(){let p=$('customEditor');p.replaceChildren(el('h2','自訂牌路設計器'));let g=el('div',null,'formgrid');p.append(g);field(g,'策略名稱','edName',edit.Name,'text');let kind=selectLabel(g,'設計方式','edKind',[['sequence','排列自訂'],['geometry','局部圖形（棋盤）'],['board','整盤模板（棋盤）']],edit.Kind);let source=selectLabel(g,'路圖來源','edSource',roadnames.map(x=>[x,x]),edit.Source);source.disabled=edit.Kind!=='sequence';let derived=['大眼仔','小路','曱甴路'].includes(edit.Source),next=selectLabel(g,'下一格方向','edNext',derived?[[82,'紅'],[85,'藍']]:[[66,'莊'],[80,'閒']],edit.Next);if(!next.value)next.selectedIndex=0;let m=el('label','鏡像設定'),ck=el('input');ck.type='checkbox';ck.id='edMirror';ck.checked=edit.Mirror;m.append(ck);g.append(m);kind.onchange=()=>{readEditor();if(edit.Kind!=='sequence'){edit.Source='棋盤路';edit.Next=66;if(edit.Pattern.length!==edit.Cols*6||!/^[BPT?]+$/.test(edit.Pattern)){edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1}}else{edit.Pattern='BPP';edit.Next=66}renderEditor()};source.onchange=()=>{readEditor();edit.Next=['大眼仔','小路','曱甴路'].includes(edit.Source)?82:66;renderEditor()};if(edit.Kind==='sequence')field(g,'成立排列','edPattern',edit.Pattern,'text');else{let col=field(g,'棋盤欄數（1～12）','edCols',edit.Cols);if(edit.Kind==='board'){field(g,'固定起始局（0＝動態）','edStart',edit.Start);field(g,'最少比對格數','edMin',edit.Min)}let tools=el('div',null,'toolbar'),tool=el('select');select(tool,[['B','莊'],['P','閒'],['T','和'],['?','清除'],['target','設定目標格']],'B');let resize=el('button','調整欄數'),clear=el('button','清空棋盤');resize.onclick=()=>{readEditor();let n=Number(col.value);if(!Number.isInteger(n)||n<1||n>12)return note('欄數須1～12');edit.Cols=n;edit.Pattern=edit.Pattern.padEnd(n*6,'?').slice(0,n*6);if(edit.Target>=n*6)edit.Target=-1;renderEditor()};clear.onclick=()=>{readEditor();edit.Pattern='?'.repeat(edit.Cols*6);edit.Target=-1;renderEditor()};tools.append(tool,resize,clear);p.append(tools);let board=el('div',null,'board');for(let i=0;i<edit.Cols*6;i++){let v=edit.Pattern[i]||'?',b=el('button',i===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0)),(v==='?'?'':v)+(i===edit.Target?' target':''));b.onclick=()=>{let a=[...edit.Pattern];if(tool.value==='target'){if(edit.Kind!=='geometry')return note('整盤不需設定目標格');edit.Target=i;a[i]='?'}else{a[i]=tool.value;if(i===edit.Target&&tool.value!=='?')edit.Target=-1}edit.Pattern=a.join('');[...board.children].forEach((x,j)=>{let v=edit.Pattern[j];x.textContent=j===edit.Target?'目標':v==='?'?'·':name(v.charCodeAt(0));x.className=(v==='?'?'':v)+(j===edit.Target?' target':'')})};board.append(b)}p.append(board,el('small','左上開始，每欄由上至下；空白＝不限制。'))}let bar=el('div',null,'toolbar'),apply=el('button','儲存策略','primary'),cancel=el('button','取消');cancel.onclick=()=>{$('customEditor').hidden=true;edit=null};apply.onclick=()=>{try{readEditor();let r=clone(edit);delete r._old;if(r.Kind==='board'){r.Next=0;r.Target=-1}call('validateRule',{Rule:r,Settings:draft});let old=draft.Rules.find(x=>x.ID===edit._old);if(old){let k=(old.Source==='棋盤路'?'棋盤幾何':old.Source)+'/'+old.ID;draft.Keys=draft.Keys.filter(x=>x!==k);let nk=(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID;draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).map(x=>x===k?nk:x));draft.Rules=draft.Rules.filter(x=>x.ID!==old.ID)}draft.Rules.push(r);draft.Keys=[...new Set([...draft.Keys,(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID])];category='我的自訂';$('customEditor').hidden=true;edit=null;refreshCatalog()}catch(e){note(e.message)}};if(edit.Kind==='geometry'&&Number.isInteger(edit.Target)&&edit.Target>=0){
+ const upgrade=el('button','複製為多目標');
+ upgrade.onclick=()=>{readEditor();const at=edit.Target,code=edit.Next===80?'P':'B';
+  openPlay({Name:edit.Name,Kind:'anchors',Cols:edit.Cols,Source:'棋盤路',Pattern:edit.Pattern,Mirror:edit.Mirror,Steps:code,Targets:[{at,code}]},true)
+ };bar.append(upgrade)
+}
+bar.append(cancel,apply);p.append(bar)}$('addCustom').onclick=()=>openPlay();
 const chipFields={peak01:[['LockPct','鎖利比例 %'],['LockCount','連續鎖利次數']],cool07:[['CoolLoss','連掛冷卻次數'],['CoolResume','觀察連中恢復'],['RiskScale','風險調節係數']],budget09:[['RoundBudget','單輪預算'],['RoundHands','每輪局數']],consensus10:[['RiskScale','風險調節係數'],['ArmPct','高點啟動 %'],['DrawPct','回撤上限 %'],['ProtectPct','正獲利鎖定 %']],attack20:[['Attack','攻擊倍率（逗號分隔）'],['Retreat','退守倍率（逗號分隔）']],tri28:[['TriLevels','Tri-Power 關數（6或9）']]};let prevKind;
 function commonFields(){return [['Capital','操作金'],['Flat','基本注額'],['TargetPct','停利 (%)'],['StopPct','停損 (%)'],['Min','最低限紅'],['Max','最高限紅'],['planned','局數上限（0不限）']]}
 const readNum=id=>{
@@ -1243,7 +1539,7 @@ $('applyRoadImport').onclick = () => {
   if (state.Sequence && !append && !confirm('以匯入結果取代目前牌局？')) return;
   const expected = Number($('roadExpected').value);
   if (expected && expected !== entries.length && !confirm(`平台填寫 ${expected} 局，本次只匯入可見的 ${entries.length} 局。繼續？`)) return;
-  if(!append){state.LegacyShoe=false;delete state.Pre143;}
+  if(!append){state.LegacyShoe=false;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;}
   pendingPairs=0;renderPairInput();
   state.SixKnown=[...(append?state.SixKnown:[]),...entries.map(row=>row.point!=null)];
   state.Points = [...(append ? state.Points : []), ...entries.map(row => row.point)];
@@ -1274,13 +1570,14 @@ function fitResultButtonLabels() {
   }
 }
 
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{discardDraft(b.closest('.page').id);page('home')});document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Points.push(b.id==='luckySix'?6:null);state.SixKnown.push(true);state.Pairs.push(pendingPairs);pendingPairs=0;renderPairInput();state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();if(state.Pre143)state.Pre143.until=Math.min(state.Pre143.until,state.Sequence.length);state.SixKnown.pop();if(!state.Sequence)state.LegacyShoe=false;state.Pairs.pop();pendingPairs=0;renderPairInput();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];delete state.Pre143;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];pendingPairs=0;renderPairInput();delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{discardDraft(b.closest('.page').id);page('home')});document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Points.push(b.id==='luckySix'?6:null);state.SixKnown.push(true);state.Pairs.push(pendingPairs);pendingPairs=0;renderPairInput();state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();if(state.BeforePlays)state.BeforePlays=Math.min(state.BeforePlays,state.Sequence.length);if(state.Pre144)state.Pre144.until=Math.min(state.Pre144.until,state.Sequence.length);if(state.Pre143)state.Pre143.until=Math.min(state.Pre143.until,state.Sequence.length);state.SixKnown.pop();if(!state.Sequence)state.LegacyShoe=false;state.Pairs.pop();pendingPairs=0;renderPairInput();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];delete state.Pre143;delete state.Pre144;delete state.BeforePlays;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];pendingPairs=0;renderPairInput();delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
 const factoryReset=$('factoryReset');
 factoryReset.addEventListener('click',event=>{
   event.preventDefault();
   if(!confirm('恢復策略、籌碼與皮膚的原廠設定？目前牌路、自訂策略和已儲存組合會保留。牌局的配注紀錄會依原廠設定重新計算。'))return;
   const settings=defaultSettings();
   settings.Rules=state.Settings.Rules;
+  for(const p of state.Settings.Plays)if(!settings.Plays.some(x=>x.ID===p.ID))settings.Plays.push(p);
   settings.Custom=state.Settings.Custom;
   validate(settings);
   state.Settings=settings;
