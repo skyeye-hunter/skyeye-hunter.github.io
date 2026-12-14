@@ -32,10 +32,18 @@ function initPlays(s){
   ].map(p=>({...p,Source:'四路套用',Mirror:true,Kind:'chain'}));
   s.Keys=[...new Set([...(s.Keys||[]),...s.Plays.map(playKey)])];
 }
-function nativeSettings(s){
+// Replay legacy sequence cards through the same boundary checks without rewriting saved presets.
+function legacyChains(s){
+  return (s.Rules||[]).filter(r=>r.Kind==='sequence'&&/^[BPRUT?]+$/.test(r.Pattern)&&[66,80,82,85].includes(r.Next)).map(r=>{
+    const key=(r.Source==='棋盤路'?'棋盤幾何':r.Source)+'/'+r.ID;
+    return {...r,ID:'legacy:'+key,legacyKey:key,Kind:'chain',Pattern:r.Pattern.replaceAll('R','B').replaceAll('U','P'),Steps:[66,82].includes(r.Next)?'B':'P'};
+  });
+}
+function nativeSettings(s,op){
   if(!s?.Plays)return s;
   const {Plays,Keys,...rest}=s;
-  return {...rest,Keys:Keys.filter(k=>!k.startsWith('Play/'))};
+  const replayed=new Set(op==='home'?legacyChains(s).map(p=>p.legacyKey):[]);
+  return {...rest,Keys:Keys.filter(k=>!k.startsWith('Play/')&&!replayed.has(k))};
 }
 function flipPlay(c){return ({B:'P',P:'B',A:'D',D:'A'})[c]||c}
 function playHit(c,e){
@@ -45,7 +53,7 @@ function playHit(c,e){
   return e.side===c;
 }
 function playHistory(seq,settings,all=false){
-  const enabled=settings.Plays.filter(p=>all||settings.Keys.includes(playKey(p)));
+  const enabled=[...settings.Plays,...legacyChains(settings)].filter(p=>all||settings.Keys.includes(p.legacyKey||playKey(p)));
   const byRound=Array.from({length:seq.length+1},()=>[]),stats={};
   if(!enabled.length)return {byRound,stats};
   const roads=Array.from({length:5},()=>[]),columns=[];
@@ -68,7 +76,11 @@ function playHistory(seq,settings,all=false){
   function fits(p,events,mirror){
     if(p.Kind==='chain'){
       const start=events.length-p.Pattern.length;
-      return start>=0&&Array.from(p.Pattern).every((v,j)=>playHit(mirror?flipPlay(v):v,events[start+j])===true);
+      if(start<0)return false;
+      // The tail matches only if the first run starts here. Never recheck an active follow-up.
+      const first=mirror?flipPlay(p.Pattern[0]):p.Pattern[0];
+      if(start>0&&first!=='?'&&playHit(first,events[start-1])===true)return false;
+      return Array.from(p.Pattern).every((v,j)=>playHit(mirror?flipPlay(v):v,events[start+j])===true);
     }
     const anchor=p.Targets[0].at;
     return Array.from(p.Pattern).every((v,i)=>{
@@ -136,13 +148,17 @@ function playCaption(p){
 }
 function playCatalog(){
   const {stats}=playHistory(state.Sequence,draft,true);
+  for(const c of catalog.cards){
+    const stat=stats['legacy:'+c.rule.Key];
+    if(stat)c.stat=stat;
+  }
   for(const p of draft.Plays){
     const card={Sequence:p.Kind==='chain'?p.Pattern.replace(/[^BP]/g,''):'',Caption:playCaption(p),Kind:0};
     catalog.cards.push({rule:{Key:playKey(p),Name:p.Name,Category:'我的自訂'},card,stat:stats[p.ID]});
   }
 }
 
-const call=(op,extra={})=>{if(extra.Settings)extra.Settings=nativeSettings(extra.Settings);let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='精選三項';
+const call=(op,extra={})=>{if(extra.Settings)extra.Settings=nativeSettings(extra.Settings,op);let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='精選三項';
 const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
 const factoryFundPercents={TargetPct:50,StopPct:100};
 const multiplierPrecision=24;
@@ -303,7 +319,7 @@ function treasurePatterns(marks,priorRules=false,oldDiagonal=priorRules) {
   const matches=[];
   function line(name,dc,dr,pattern,allowLonger=false) {
     const behind=distance=>at(column+dc*distance,row+dr*distance);
-    if(pattern.every((mark,i)=>behind(i+1)===mark) && (allowLonger || behind(pattern.length+1)!==pattern[0]))
+    if(pattern.every((mark,i)=>behind(i+1)===mark) && (allowLonger || behind(pattern.length+1)!==pattern.at(-1)))
       matches.push(name);
   }
   line('橫向雙點',-1,0,[true,true]);
@@ -1068,7 +1084,7 @@ function renderPlay(){
   if(p.Kind==='chain'){
     const pattern=field(g,'成立排列','pxPattern',p.Pattern,'text');
     pattern.oninput=()=>p.Pattern=pattern.value;
-    root.append(el('small','可輸入莊閒或 B、P。和 T、幸運6 S、莊對 A、閒對 D、任一對子 X。'));
+    root.append(el('small','首段須從第一顆開始，不能截取長段末尾。可輸入莊閒或 B、P。和 T、幸運6 S、莊對 A、閒對 D、任一對子 X。'));
     const tools=el('div',null,'toolbar');
     for(const [v,n] of opts){const b=el('button','＋'+n);b.onclick=()=>{if(p.Steps.length>=72)return note('最多 72 格');p.Steps+=v;refreshSteps()};tools.append(b)}
     root.append(tools);
