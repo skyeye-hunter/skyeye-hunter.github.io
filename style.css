@@ -92,3 +92,17 @@ body.light #status .status-player { color: #235ca7; }
 .entry-label-fit{position:absolute;inset:2.5%;width:95%;height:95%;fill:currentColor;pointer-events:none}
 .entry-label-fit text{font-size:100px;font-weight:700}
 .entry-label-ready .entry-label-original{opacity:0}
+#luckySix{background:#b45a19;color:white}
+.entry>button{min-height:32px}
+#sideSettings{margin-block:8px}
+#sideSettings p{font-size:13px;line-height:1.55;margin:8px 0}
+#sideLegacy{color:var(--gold);font-weight:bold}
+#sideGrid{display:grid;grid-template-columns:minmax(70px,1.2fr) repeat(3,minmax(0,1fr));align-items:stretch;font-size:13px;max-width:880px;margin:auto}
+#sideGrid>*{border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;padding:6px 0;text-align:center}
+#sideGrid>label{cursor:pointer;border-left:1px solid var(--line)}
+#sideGrid>label:has(:checked){background:#c9a15f20}
+#sideGrid small{font-size:11px;white-space:nowrap}
+#sideGrid input{margin:2px;width:20px;height:20px}
+#sideGrid button{font-size:12px;padding:4px 7px;min-height:29px}
+#treasureDirection.multiSix{font-size:clamp(11px,2.6vw,16px);white-space:normal;line-height:1.15;text-align:center;overflow-wrap:anywhere}
+#strategy .pagehead{flex-wrap:wrap;gap:4px}

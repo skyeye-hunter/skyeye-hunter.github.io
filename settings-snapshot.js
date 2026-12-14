@@ -23,6 +23,9 @@ const SkyEyeSnapshot=(()=>{
       sections.push(['已選策略', options.length?[options.join('、')]:['未勾選']]);
     }
     sections.push(['圖形判斷設定', ['組合｜'+combo,...fieldRows($('mode').closest('.formgrid'))]]);
+    if(draft.SideRules)sections.push(['三寶＋幸運6',[
+      draft.SideMode==='steps'?'和局、對子每次加 50':'只統計與提示',
+      ...draft.SideRules.map((a,i)=>['和局','對子','幸運6（僅提示）'][i]+'｜'+(a.join('、')||'未勾選'))]]);
     const selected=new Set(draft.Keys);
     const byCategory=new Map();
     for(const {rule} of catalog.cards){
