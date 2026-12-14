@@ -181,7 +181,7 @@ function treasurePatterns(marks) {
 
 const sideLabels=['和局','對子','幸運6'];
 const sideNames=['橫向雙點','直向連線','對角雙點','斜線','單跳','雙跳','長龍','鄰近格','長方形缺角','平行四邊形缺角','等腰三角形缺角','階梯','整列重複','鏡像排列'];
-function newSides(){return [['單跳','鄰近格','平行四邊形缺角'],[],[]]}
+function newSides(){return [['橫向雙點','單跳','鄰近格','平行四邊形缺角'],['對角雙點','長方形缺角'],['等腰三角形缺角']]}
 function sideGroup(n){
   if(n.endsWith('對角雙點'))return '對角雙點';
   for(const key of ['單跳','雙跳','斜線'])if(n.endsWith(key))return key;
@@ -206,42 +206,109 @@ function sideStats(){
   }
   return stats;
 }
+// Rows run from top to bottom. A plus is the next cell, not a settled result.
+const sideExamples={
+  '橫向雙點':['同一橫排連續兩格出現。','oo+'],
+  '直向連線':['同一欄連續三格出現。','o/o/o/+'],
+  '對角雙點':['沿右上或右下方向連續兩格出現。','o../.o./..+','..+/.o./o..'],
+  '斜線':['沿斜線連續三格以上出現。','o.../.o../..o./...+','...+/..o./.o../o...'],
+  '單跳':['沿同一方向，出現一格、空一格，重複兩次。','o.o.+'],
+  '雙跳':['沿同一方向，連續出現兩格後空兩格。','oo..+'],
+  '長龍':['依開局順序連續出現四次，檢查第五格。','o/o/o/o/+'],
+  '鄰近格':['上方與左方出現，左上方未出現。','.o/o+'],
+  '長方形缺角':['已有三個角，下一格可補成長方形。','o.o/o.+'],
+  '平行四邊形缺角':['已有三個角，下一格可補成斜向平行四邊形。','o.o./.o.+'],
+  '等腰三角形缺角':['兩個已知點與下一格可構成等腰三角形。','.o./.../o.+'],
+  '階梯':['四個點排成階梯，下一格接續一階。','o../oo./.o+','.o+/oo./o..'],
+  '整列重複':['前兩欄完全相同，至少出現兩次，檢查首個出現位置。','.../oo+/.../oo./.../...'],
+  '鏡像排列':['前兩欄上下鏡像，至少出現兩次，檢查對應首格。','o.+/.o./.../.../o../.o.']
+};
+function sideDiagram(code,k){
+  const rows=code.split('/'),unit=21,w=rows[0].length*unit,h=rows.length*unit;
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-hidden','true');
+  const add=(tag,attrs)=>{
+    const shape=document.createElementNS(ns,tag);
+    for(const [key,value] of Object.entries(attrs))shape.setAttribute(key,value);
+    svg.append(shape);return shape;
+  };
+  rows.forEach((row,y)=>Array.from(row).forEach((ch,x)=>{
+    const cx=(x+.5)*unit,cy=(y+.5)*unit;
+    add('rect',{x:x*unit+.5,y:y*unit+.5,width:20,height:20,stroke:'var(--line)',fill:'var(--inner)'});
+    if(ch==='.')return;
+    const next=ch==='+',color=['#268661','#467ac5','#c9404d'][k];
+    add('circle',{cx,cy,r:8,fill:next?'none':color,stroke:next?'var(--gold)':color,'stroke-dasharray':next?'3 2':'none','stroke-width':next?1.7:1});
+    add('text',{x:cx,y:cy+3.7,'text-anchor':'middle','font-size':k===2?13:11,'font-weight':700,fill:next?'var(--gold)':'white'}).textContent=next?'?':['和','對','6'][k];
+  }));
+  return svg;
+}
+let sideTab=0;
 function drawSideGrid(){
-  const stats=sideStats(),grid=$('sideGrid');
-  grid.replaceChildren(el('strong','圖形'));
-  function sync(){
-    for(let k=0;k<3;k++){
-      const fields=Array.from(grid.querySelectorAll('input[data-k="'+k+'"]'));
-      draft.SideRules[k]=fields.filter(x=>x.checked).map(x=>x.value);
+  const stats=sideStats(),grid=$('sideGrid'),tabs=$('sideTabs');
+  grid.replaceChildren();tabs.replaceChildren();
+  const groups=[],buttons=[];
+  function refresh(){
+    $('sideTotal').textContent='已勾選 '+draft.SideRules.reduce((sum,a)=>sum+a.length,0)+'/42 項';
+    groups.forEach((group,k)=>{
+      group.hidden=sideTab!==k;
+      buttons[k].classList.toggle('active',sideTab===k);
+      buttons[k].setAttribute('aria-pressed',String(sideTab===k));
       $('sideCount'+k).textContent=draft.SideRules[k].length+'/14';
-    }
-    saveDraft('strategy');
-  }
-  sideLabels.forEach((label,k)=>{
-    const head=el('div',null,'sideHead'),count=el('small',draft.SideRules[k].length+'/14');
-    count.id='sideCount'+k;head.append(el('b',label),count);
-    for(const checked of [true,false]){
-      const btn=el('button',checked?'全選':'清空');btn.type='button';
-      btn.setAttribute('aria-label',label+btn.textContent);
-      btn.onclick=()=>{for(const x of grid.querySelectorAll('input[data-k="'+k+'"]'))x.checked=checked;sync()};
-      head.append(btn);
-    }
-    grid.append(head);
-  });
-  for(const n of sideNames){
-    grid.append(el('span',n));
-    sideLabels.forEach((name,k)=>{
-      const [w,l]=stats[k][n],field=el('label'),box=el('input');
-      box.type='checkbox';box.dataset.k=k;box.value=n;box.checked=draft.SideRules[k].includes(n);
-      box.setAttribute('aria-label',name+' '+n);box.onchange=sync;
-      field.append(box,el('small',w+l?w+'中 '+l+'掛':'—'),el('small',w+l?(100*w/(w+l)).toFixed(1)+'%':''));
-      grid.append(field);
+      for(const box of group.querySelectorAll('input')){
+        box.checked=draft.SideRules[k].includes(box.value);
+        box.closest('label').classList.toggle('selected',box.checked);
+      }
     });
+    const missing=sideLabels.filter((_,k)=>!draft.SideRules[k].length);
+    $('sideWarning').hidden=!missing.length||!$('patternTreasures').checked;
+    $('sideWarning').textContent=missing.join('、')+' 未選圖形。請各選至少一項，或恢復三寶預設。';
   }
+  function chooseSide(all,checked){
+    draft.SideRules=draft.SideRules.map((a,k)=>(all||sideTab===k)?(checked?[...sideNames]:[]):a);
+    refresh();saveDraft('strategy');
+  }
+  sideLabels.forEach((title,k)=>{
+    const btn=el('button',title+' '),count=el('span');
+    count.id='sideCount'+k;btn.type='button';btn.id='sideTab'+k;btn.append(count);
+    btn.onclick=()=>{sideTab=k;refresh()};
+    buttons.push(btn);tabs.append(btn);
+    const group=el('div',null,'cards');group.setAttribute('aria-label',title+'圖形');
+    groups.push(group);grid.append(group);
+    for(const n of sideNames){
+      const card=el('label',null,'rule'),top=el('span',null,'ruletop'),box=el('input');
+      const [w,l]=stats[k][n],[caption,...samples]=sideExamples[n];
+      box.type='checkbox';box.dataset.k=k;box.value=n;box.setAttribute('aria-label',title+' '+n);
+      box.onchange=()=>{
+        draft.SideRules[k]=Array.from(group.querySelectorAll('input:checked'),x=>x.value);
+        refresh();saveDraft('strategy');
+      };
+      const metric='中 '+w+'｜掛 '+l+'｜'+(w+l?(100*w/(w+l)).toFixed(1)+'%':'—');
+      top.append(box,el('strong',n),el('small',metric));
+      const pictures=el('span',null,'sidePictures');
+      pictures.append(...samples.map(code=>sideDiagram(code,k)));
+      card.append(top,pictures,el('small',caption));group.append(card);
+    }
+  });
+  $('sideAll').onclick=()=>chooseSide(true,true);
+  $('sideNone').onclick=()=>chooseSide(true,false);
+  $('sideCatAll').onclick=()=>chooseSide(false,true);
+  $('sideCatNone').onclick=()=>chooseSide(false,false);
+  $('patternTreasures').onchange=refresh;
   $('sideMode').value=draft.SideMode;
   $('sideMode').onchange=()=>{draft.SideMode=$('sideMode').value;saveDraft('strategy')};
-  $('sideReset').onclick=()=>{draft.SideRules=newSides();draft.SideMode='steps';drawSideGrid();saveDraft('strategy')};
+  $('sideReset').onclick=()=>{draft.SideRules=newSides();refresh();saveDraft('strategy')};
   $('sideLegacy').hidden=!state.LegacyShoe;
+  refresh();
+}
+function sideSelectionValid(){
+  if(!$('patternTreasures').checked)return true;
+  const k=draft.SideRules.findIndex(a=>!a.length);
+  if(k<0)return true;
+  $('sideSettings').open=true;
+  $('sideTab'+k).click();
+  $('sideWarning').scrollIntoView({block:'center'});
+  return false;
 }
 function emptySide(){return {tie:0,bankerPair:0,playerPair:0}}
 function stepQuote(signal,quote,config,next){
@@ -622,9 +689,9 @@ function page(id) {
     $('strategyHelp').open=false;
     $('graphicSettings').open=false;
     normalize(draft);
-    drawSideGrid();
-    $('sideSettings').open=false;
     showPatternOptions(draft);
+    sideTab=0;drawSideGrid();
+    $('sideSettings').open=false;
     category='大路';
     edit=null;
     $('customEditor').hidden=true;
@@ -736,7 +803,7 @@ variantsRow.append(...variants);
 box.append(el('strong',group.name),variantsRow);
 return box}));let old=$('preset').value;let opts=[...catalog.presets.map((p,i)=>['b'+i,p.Name]),['random','我幫你搭配'],...draft.Custom.map((p,i)=>['s'+i,p.Name])];select('preset',opts,opts.some(x=>x[0]===old)?old:opts[0][0])}
 function choose(all,on){let list=catalog.cards.filter(x=>all||x.rule.Category===category).map(x=>x.rule.Key);draft.Keys=on?[...new Set([...draft.Keys,...list])]:draft.Keys.filter(x=>!list.includes(x));renderStrategy()}
-$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){showPatternOptions(p)}if(p.SideRules){draft.SideRules=clone(p.SideRules);draft.SideMode=p.SideMode;normalize(draft);drawSideGrid()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions),SideRules:clone(draft.SideRules),SideMode:draft.SideMode});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{readPolicy();validate(draft);const combo=draft._combo||'已儲存組合';delete draft._combo;applySettings('strategy',combo)}catch(e){note(e.message)}};
+$('all').onclick=()=>choose(true,true);$('none').onclick=()=>choose(true,false);$('categoryAll').onclick=()=>choose(false,true);$('categoryNone').onclick=()=>choose(false,false);$('comboMenu').onclick=()=>$('combos').hidden=!$('combos').hidden;$('retry').onchange=retryUI;$('loadPreset').onclick=()=>{let v=$('preset').value;readPolicy();if(v==='random'){draft.Keys=call('random',{Settings:draft});draft._combo='我幫你搭配'}else{let p=(v[0]==='b'?catalog.presets:draft.Custom)[Number(v.slice(1))];if(!p)return;draft.Keys=p.Keys||[];draft._combo=p.Name;if(p.PatternOptions){showPatternOptions(p)}if(p.SideRules){draft.SideRules=clone(p.SideRules);draft.SideMode=p.SideMode;normalize(draft);drawSideGrid()}if(p.Mode){draft.Mode=p.Mode;$('mode').value=p.Mode}if(p.Retry&&p.Retry.Threshold){draft.Retry=p.Retry;$('retry').value=p.Retry.Enabled?'1':'0';$('threshold').value=p.Retry.Threshold;$('maxRetry').value=p.Retry.Max;retryUI()}}renderStrategy()};$('savePreset').onclick=()=>{if(!sideSelectionValid())return;readPolicy();let n=prompt('組合名稱');if(!n?.trim())return;n=n.trim().slice(0,40);draft.Custom=draft.Custom.filter(p=>p.Name!==n);draft.Custom.push({Name:n,Keys:[...draft.Keys],Mode:draft.Mode,Retry:clone(draft.Retry),PatternOptions:clone(draft.PatternOptions),SideRules:clone(draft.SideRules),SideMode:draft.SideMode});draft._combo=n;renderStrategy()};$('deletePreset').onclick=()=>{let v=$('preset').value;if(v[0]!=='s')return note('請選擇自訂組合');draft.Custom.splice(Number(v.slice(1)),1);renderStrategy()};$('applyStrategy').onclick=()=>{try{if(!sideSelectionValid())return;readPolicy();validate(draft);const combo=draft._combo||'已儲存組合';delete draft._combo;applySettings('strategy',combo)}catch(e){note(e.message)}};
 function field(container,label,id,val,type='number'){let l=el('label',label),x=el('input');x.id=id;x.type=type;x.value=val??'';if(type==='number')x.step='any';l.append(x);container.append(l);return x}
 function selectLabel(container,label,id,opts,val){let l=el('label',label),x=el('select');x.id=id;select(x,opts,val);l.append(x);container.append(l);return x}
 function openCustom(item,copyMode=false){edit=clone(item||{ID:'X'+Date.now(),Name:'我的牌路',Source:'大路',Kind:'sequence',Pattern:'BPP',Next:66,Mirror:true,Cols:8,Target:-1,Start:0,Min:3});edit._old=copyMode?'':item?.ID||'';renderEditor();$('customEditor').hidden=false;$('customEditor').scrollIntoView({block:'start'})}
