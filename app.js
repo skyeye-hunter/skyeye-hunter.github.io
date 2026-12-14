@@ -579,16 +579,14 @@ function renderTreasureSignal(sequence,pairs,quote,settings,next) {
   ball.textContent=title;
   ball.classList.toggle('treasure-ball-compact',title.length>1);
   ball.classList.toggle('multiSix',title.length>3);
-  const notes=[];
-  if(active){
-    if(state.LegacyShoe)notes.push('本靴沿用舊三寶，新靴切換');
-    patterns.forEach((a,k)=>{
-      if(a.length)notes.push(sideLabels[k]+'・'+a.join('、')+([amounts.tie,amounts.bankerPair,0][k]?'':'（僅訊號）'));
-    });
-  }
-  details.hidden=!notes.length;
-  details.textContent=notes.join('｜');
-  return amounts;
+  const extras=[];
+  if(active)patterns.forEach((list,k)=>{
+    const only=![amounts.tie,amounts.bankerPair,0][k];
+    for(const pattern of list)extras.push({full:sideLabels[k]+'・'+pattern,only});
+  });
+  details.hidden=!(active&&state.LegacyShoe);
+  details.textContent=details.hidden?'':'本靴沿用舊三寶，新靴切換';
+  return {amounts,extras};
 }
 
 function save(){try{delete state.Archives;localStorage.setItem(KEY,JSON.stringify(state));const legacy=localStorage.getItem('skyeye.web.v010');if(legacy){try{const p=JSON.parse(legacy);if(p&&typeof p==='object'&&(Object.prototype.hasOwnProperty.call(p,'archives')||p.seq)){delete p.archives;p.seq='';localStorage.setItem('skyeye.web.v010',JSON.stringify(p))}}catch(e){/* preserve unreadable legacy data */}}$('storageStatus').textContent='｜本機保存';return true}catch(e){$('storageStatus').textContent='｜保存失敗';note('本機保存失敗');return false}}
@@ -620,30 +618,47 @@ function signalDetails(votes,decision,notices){
   }
   return rows;
 }
-function setSignalRows(signals) {
-  const box=$('signals');
-  if(!signals.length){setRows('signals',['等待新牌路']);return;}
-  const sides=[80,66];
-  const columns=sides.map(side=>signals.filter(vote=>vote.Side===side));
-  const rowCount=Math.max(3,...columns.map(column=>column.length));
-  const rows=Array.from({length:rowCount},(_,index)=>{
-    const row=el('div',null,'row signal-row');
-    columns.forEach((column,sideIndex)=>{
-      const vote=column[index];
-      const cell=el('div',null,'signal-cell');
-      if(vote){
-        const label=el('span',vote.Name?`${vote.Source}・${vote.Name}`:vote.Source,'signal-label');
-        label.title=label.textContent;
-        cell.append(label);
-        cell.setAttribute('aria-label',label.textContent+' → '+name(sides[sideIndex]));
+function compactSignal(label){
+  return label.replace(/^圖形判斷-/,'圖-').replace('大眼仔-','大眼-').replace('曱甴路-','曱甴-')
+    .replace('棋盤路-','棋盤-').replace('內褲圖形','內褲').replace('樓梯接單雙走圖','樓梯單雙')
+    .replace(/（(\d+)\/\d+）$/,'$1').replace(/^三株路・(.+)法$/,'三株-$1')
+    .replace(/^天眼\s*操盤手$/,'操盤手').replace('平行四邊形缺角','平行缺角')
+    .replace('等腰三角形缺角','等腰缺角').replace('長方形缺角','矩形缺角')
+    .replace('直向連線・跟龍','直向跟龍').replace('斜向連線・跟龍','斜向跟龍')
+    .replace(/^和局・/,'和-').replace(/^對子・/,'對-').replace(/^幸運6・/,'幸6-');
+}
+function setSignalRows(signals,extras){
+  const box=$('signals'), titles=['閒','莊','和・對・幸6'];
+  const cols=[80,66].map(side=>signals.filter(v=>v.Side===side)
+    .map(v=>({full:v.Name?v.Source+'・'+v.Name:v.Source})));
+  cols.push(extras);
+  const head=el('div',null,'signal-row signal-head');
+  for(const title of titles)head.append(el('strong',title,'signal-cell'));
+  const rows=[head];
+  for(let i=0;i<Math.max(3,...cols.map(c=>c.length));i++){
+    const row=el('div',null,'signal-row');
+    cols.forEach((col,k)=>{
+      const item=col[i], cell=el('div',null,'signal-cell');
+      if(item){
+        const full=item.full+(item.only?'（僅訊號）':'');
+        const short=compactSignal(item.full)+(item.only?'⁕':'');
+        const button=el('button',short,'signal-label');
+        button.type='button';button.title=full;
+        button.setAttribute('aria-label',titles[k]+' '+full);
+        button.setAttribute('aria-expanded','false');
+        button.onclick=()=>{
+          const open=button.getAttribute('aria-expanded')==='false';
+          button.textContent=open?full:short;
+          button.setAttribute('aria-expanded',String(open));
+        };
+        cell.append(button);
       }
-      if(vote)cell.append(el('span',`→ ${name(sides[sideIndex])}`,'signal-direction'));
       row.append(cell);
     });
-    return row;
-  });
-  box.replaceChildren(...rows);
-  box.scrollTop=0;
+    rows.push(row);
+  }
+  if(extras.some(e=>e.only))rows.push(el('div','⁕ 僅訊號，未配注','signal-key'));
+  box.replaceChildren(...rows);box.scrollTop=0;
 }
 let warnedRoundLimit=0;
 function checkRoundLimit(f,planned){const limit=Number(planned)||0;if(limit<=0||f.W+f.L<limit){warnedRoundLimit=0;return}if(warnedRoundLimit!==limit){warnedRoundLimit=limit;alert('警示：局數已達上限（'+limit+' 局）')}}
@@ -773,7 +788,7 @@ async function home(){
     renderStatus(seq.length,current,reason);
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
-    const amounts=renderTreasureSignal(seq,state.Pairs,displayQuote,settings,sideReplay?.next);
+    const {amounts,extras}=renderTreasureSignal(seq,state.Pairs,displayQuote,settings,sideReplay?.next);
     renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
     $('treasureContext').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
@@ -787,10 +802,15 @@ async function home(){
     }
     const notices=plays?.byRound.at(-1)||[];
     const graphic=current.votes.find(v=>v.key==='graphics');
-    const otherNotes=notices.filter(n=>!graphic||n.target!==String.fromCharCode(graphic.Side));
-    $('playNotes').replaceChildren(...otherNotes.map(x=>el('div',x.title+'・'+x.source+' → '+playNames[x.target]+'（'+x.turn+'/'+x.total+'）')));
-    $('playNotes').hidden=!otherNotes.length;
-    setSignalRows(signalDetails(current.votes,r.decision,notices));
+    const rows=signalDetails(current.votes,r.decision,notices);
+    for(const n of notices){
+      if(graphic&&n.target===String.fromCharCode(graphic.Side))continue;
+      const full='圖形判斷-'+n.source+'-'+n.title+'（'+n.turn+'/'+n.total+'）';
+      if(['P','B'].includes(n.target))rows.push({Side:n.target.charCodeAt(0),Source:full+'（提示）'});
+      else extras.push({full:playNames[n.target]+'・'+full.slice(5),only:true});
+    }
+    $('playNotes').hidden=true;
+    setSignalRows(rows,extras);
     const {history,ledger}=settledRows(quote.Rows,sideReplay?.settlements);
     $('stats').textContent=`中${f.W}｜掛${f.L}｜和${f.T}｜觀望${f.Skip}`+(f.W+f.L?`｜命中 ${(100*f.W/(f.W+f.L)).toFixed(1)}%`:'');
     setRows('history',history);

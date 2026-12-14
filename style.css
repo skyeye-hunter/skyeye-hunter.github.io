@@ -127,16 +127,14 @@ body.light #sideSettings #sideWarning{color:#a32027}
  #sideSettings .sideTools button{font-size:clamp(12px,3.4vw,14px);padding-inline:1px}
 }
 
-#signals>.signal-row{height:auto;min-height:var(--signal-row-height);white-space:normal;line-height:1.35;grid-template-columns:repeat(2,minmax(0,1fr))}
-#signals .signal-cell{min-width:0;gap:4px;padding:4px 6px}
-#signals .signal-label{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
-#signals .signal-direction{white-space:nowrap;font-weight:bold}
-#signals .signal-cell:first-child .signal-direction{color:#80b4fd}
-#signals .signal-cell:last-child .signal-direction{color:#fa8993}
-.light #signals .signal-cell:first-child .signal-direction{color:#245caa}
-.light #signals .signal-cell:last-child .signal-direction{color:#ae2539}
-#signals .signal-cell:only-child{grid-column:1/-1}
-#signals .signal-row:has(.signal-cell:empty){grid-template-columns:minmax(0,1fr)}
-#signals .signal-cell:empty{display:none}
-#signals .signal-cell:empty+.signal-cell{border:0}
-@media(max-width:760px){#signals{max-height:calc(6 * var(--signal-row-height) + 2px)}}
+#signals{max-height:calc(7 * var(--signal-row-height) + 2px)}
+#signals>.signal-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:var(--signal-row-height);border-bottom:1px solid var(--line)}
+#signals .signal-head{position:sticky;top:0;z-index:1;background:var(--inner);font-size:13px;color:var(--gold)}
+#signals .signal-cell{min-width:0;padding:2px 3px;justify-content:center}
+#signals .signal-head :first-child{color:#83b8ff}
+#signals .signal-head :nth-child(2){color:var(--loss)}
+.light #signals .signal-head :first-child{color:#235b9f}
+#signals .signal-label{display:block;min-width:0;width:100%;min-height:23px;padding:0;border:none;border-radius:0;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;color:var(--text);font:600 13px/1.35 system-ui;background:transparent}
+#signals .signal-label[aria-expanded=true]{color:var(--gold)}
+#signals .signal-key{color:var(--muted);font-size:12px;text-align:right;padding:3px 6px}
+@media(max-width:380px){#signals .signal-label{font-size:12px}}
