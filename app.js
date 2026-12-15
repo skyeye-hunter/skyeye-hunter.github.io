@@ -194,13 +194,13 @@ function defaultSettings(){
   s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,!['first','formation'].includes(key)]));
   s.Keys=jointKeys(['小路/小路/DLU','曱甴路/曱甴路/D09','曱甴路/曱甴路/DLR']);
   s.SideRules=newSides();
-  s.SideMode='steps';initPlays(s);
+  s.SideMode='profit';initPlays(s);
   return s;
 }
 let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
 function normalize(s){initPlays(s);s.Keys=jointKeys(s.Keys);
   s.SideRules=migrateSides(s.SideRules);
-  if(!['steps','observe'].includes(s.SideMode))s.SideMode='steps';
+  if(!['profit','steps','observe'].includes(s.SideMode))s.SideMode='profit';
   s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||clone(meta.settings.Funds.DualWin);s.Funds.DualLoss=s.Funds.DualLoss||clone(meta.settings.Funds.DualLoss);if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=clone(meta.settings.Funds.Chip);return s}
 function fundThreshold(capital,percent) {
   return Math.round(capital*percent/100);
@@ -465,9 +465,16 @@ function drawSideGrid(){
   $('sideCatAll').onclick=()=>chooseSide(false,true);
   $('sideCatNone').onclick=()=>chooseSide(false,false);
   $('patternTreasures').onchange=refresh;
-  $('sideMode').value=draft.SideMode;
-  $('sideMode').onchange=()=>{draft.SideMode=$('sideMode').value;saveDraft('strategy')};
-  $('sideReset').onclick=()=>{draft.SideRules=newSides();refresh();saveDraft('strategy')};
+  const describeMode=()=>{
+    $('sideHint').textContent=({
+      profit:'按未鎖定獲利計算，尾數不足 50 捨去。和局 5%（最低 100），莊對、閒對各 2.5%（各最低 50），幸運6 3%（最低 50，固定 1:12）。單選時無獲利仍可使用本金。複選時可用獲利不足整組金額，只顯示訊號。',
+      steps:'和注 50 起，和注達 100 才可配對子。未中加 50，每項最高 1,000。幸運6僅提示。',
+      observe:'僅統計與提示，不計入配注或輸贏。'
+    })[draft.SideMode];
+  };
+  $('sideMode').value=draft.SideMode;describeMode();
+  $('sideMode').onchange=()=>{draft.SideMode=$('sideMode').value;describeMode();saveDraft('strategy')};
+  $('sideReset').onclick=()=>{draft.SideRules=newSides();draft.SideMode=$('sideMode').value='profit';describeMode();refresh();saveDraft('strategy')};
   $('sideLegacy').hidden=!state.LegacyShoe;
   refresh();
 }
@@ -480,7 +487,38 @@ function sideSelectionValid(){
   $('sideWarning').scrollIntoView({block:'center'});
   return false;
 }
-function emptySide(){return {tie:0,bankerPair:0,playerPair:0}}
+function emptySide(){return {tie:0,bankerPair:0,playerPair:0,lucky:0}}
+function sideTotal(a){return a.tie+a.bankerPair+a.playerPair+(a.lucky||0)}
+function profitQuote(signal,quote,config){
+  const f=quote.State,options=patternOptions(state.Settings);
+  const solo=!SkyEyeVotes.strategies.some(([k])=>k!=='treasures'&&options[k]);
+  const main=Number(String(quote.Stake).replaceAll(',',''));
+  const unlocked=f.PNL-(f.Locked||0),profit=Math.max(0,unlocked);
+  if(!options.treasures||f.Paused||(!solo&&!profit)||!Number.isFinite(main))return emptySide();
+  // Monetary state is cents, while stake limits and returned quotes are whole units.
+  const room=Math.min(config.Capital*100+unlocked,config.Stop*100+f.PNL)-main*100;
+  if(!(room>0)||(config.Target>0&&f.PNL>=config.Target*100))return emptySide();
+  const floor50=n=>Math.floor(n/50)*50;
+  function amount(basisPoints,minimum){
+    const low=Math.ceil(Math.max(config.Min||0,minimum)/50)*50;
+    const high=floor50(config.Max||Number.MAX_SAFE_INTEGER);
+    if(high<low)return 0;
+    return Math.min(high,Math.max(low,Math.floor(profit*basisPoints/50000000)*50));
+  }
+  const a=emptySide();
+  if(signal.tie)a.tie=amount(500,100);
+  if(signal.pair)a.bankerPair=a.playerPair=amount(250,50);
+  if(signal.lucky&&allowLuckySix(quote)){
+    // 3% of cents, rounded down to a multiple of 50 units.
+    a.lucky=amount(300,50);
+  }
+  const cost=sideTotal(a)*100;
+  return cost>room||(!solo&&cost>profit)?emptySide():a;
+}
+function sideQuote(signal,quote,config,next){
+  if(state.LegacyShoe)return treasureQuote(signal,quote,config);
+  return state.Settings.SideMode==='profit'?profitQuote(signal,quote,config):stepQuote(signal,quote,config,next);
+}
 function stepQuote(signal,quote,config,next){
   const amounts=emptySide(),f=quote.State;
   if(f.Paused||state.Settings.SideMode!=='steps')return amounts;
@@ -524,11 +562,12 @@ function treasureQuote(signal, quote, config) {
   return amounts;
 }
 
-function settleTreasureRound(amounts,result,pairMask) {
+function settleTreasureRound(amounts,result,pairMask,six) {
   const outcomes=[
     ['和注',amounts.tie,result===84,8],
     ['莊對',amounts.bankerPair,Number.isInteger(pairMask)?Boolean(pairMask&1):null,11],
-    ['閒對',amounts.playerPair,Number.isInteger(pairMask)?Boolean(pairMask&2):null,11]
+    ['閒對',amounts.playerPair,Number.isInteger(pairMask)?Boolean(pairMask&2):null,11],
+    ['幸運6',amounts.lucky,result!==66?false:six??null,12]
   ];
   return outcomes.filter(([,amount])=>amount>0).map(([label,amount,hit,payout])=>({
     label,amount,delta:hit===null?null:amount*100*(hit?payout:-1)
@@ -546,12 +585,12 @@ function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
       const priorDiagonal=index<state.Pre144?.until;
       const signal=readSignals(marks,index,state.LegacyShoe?null:prior?state.Pre143.rules:priorDiagonal?state.Pre144.rules:state.Settings.SideRules,
         !!state.LegacyShoe||prior,!!state.LegacyShoe||prior||priorDiagonal);
-      if(signal.pair || (signal.tie && row.Stake>0 && (row.Side===66 || row.Side===80))){
+      if(signal.pair || signal.tie || (signal.lucky&&state.Settings.SideMode==='profit')){
         const opening={Stake:String(row.Stake),ActualSide:row.Side,
           State:{...fundStateAt(prefix),PNL:mainPNL+sidePNL}};
-        const stakes=state.LegacyShoe?treasureQuote(signal,opening,config):stepQuote(signal,opening,config,next);
-        if(!state.LegacyShoe)advanceSteps(next,stakes,row.Result,pairs[index]);
-        const bets=settleTreasureRound(stakes,row.Result,pairs[index]);
+        const stakes=sideQuote(signal,opening,config,next);
+        if(!state.LegacyShoe&&state.Settings.SideMode==='steps')advanceSteps(next,stakes,row.Result,pairs[index]);
+        const bets=settleTreasureRound(stakes,row.Result,pairs[index],marks[2][index]);
         if(bets.length){
           settlements.set(row.N,bets);
           for(const bet of bets){
@@ -571,10 +610,10 @@ function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
 
 function renderRoundAmount(quote, amounts, fixedDirection) {
   const main = Number(quote.Stake.replaceAll(',', ''));
-  const total = main + amounts.tie + amounts.bankerPair + amounts.playerPair;
+  const total = main + sideTotal(amounts);
   const parts = [];
   if (main) parts.push((fixedDirection ? '固定 ' : '') + name(quote.ActualSide) + ' ' + formatUnits.format(main));
-  for (const [label, amount] of [['和', amounts.tie], ['莊對', amounts.bankerPair], ['閒對', amounts.playerPair]]) {
+  for (const [label, amount] of [['和', amounts.tie], ['莊對', amounts.bankerPair], ['閒對', amounts.playerPair], ['幸運6', amounts.lucky]]) {
     if (amount) parts.push(label + ' ' + formatUnits.format(amount));
   }
   $('stake').textContent = formatUnits.format(total);
@@ -590,7 +629,7 @@ function renderTreasureSignal(sequence,pairs,quote,settings,next) {
   const signal=readSignals(sideMarks(sequence,pairs,state.Points),sequence.length,state.LegacyShoe?null:settings.SideRules,!!state.LegacyShoe);
   if(state.LegacyShoe||!allowLuckySix(quote)){signal.patterns[2]=[];signal.lucky=false}
   const {tie,pair,lucky,patterns}=signal;
-  const amounts=!active?emptySide():state.LegacyShoe?treasureQuote(signal,quote,settings.Funds):stepQuote(signal,quote,settings.Funds,next);
+  const amounts=!active?emptySide():sideQuote(signal,quote,settings.Funds,next);
   const title=[tie&&pair?'三寶':tie?'和':pair?'對子':'',lucky?'幸運6':''].filter(Boolean).join('＋');
   ball.hidden=!active||!title;
   ball.textContent=title;
@@ -598,7 +637,7 @@ function renderTreasureSignal(sequence,pairs,quote,settings,next) {
   ball.classList.toggle('multiSix',title.length>3);
   const extras=[];
   if(active)patterns.forEach((list,k)=>{
-    const only=![amounts.tie,amounts.bankerPair,0][k];
+    const only=![amounts.tie,amounts.bankerPair,amounts.lucky][k];
     for(const pattern of list)extras.push({full:sideLabels[k]+'・'+pattern,only});
   });
   details.hidden=!(active&&state.LegacyShoe);
@@ -724,7 +763,8 @@ function settledRows(rows,sideSettlements) {
       breakdown.push((bets.some(bet=>bet.delta===null)?'已結算淨 ':'淨 ')+deltaText(net));
     }
     const sideDetails=breakdown.length?'｜'+breakdown.join('｜'):'';
-    history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}`);
+    const sideResults=bets.map(b=>b.label+(b.delta===null?'未結算':b.delta>0?'中':'掛'));
+    history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}${sideResults.length?'｜'+sideResults.join('、'):''}`);
     ledger.push(`${round} ${side}→${outcome}｜${details}${sideDetails}${pair?'｜'+pair:''}`);
   }
   return {history:history.reverse(),ledger:ledger.reverse()};
