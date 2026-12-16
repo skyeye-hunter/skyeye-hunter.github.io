@@ -138,3 +138,17 @@ body.light #sideSettings #sideWarning{color:#a32027}
 #signals .signal-label[aria-expanded=true]{color:var(--gold)}
 #signals .signal-key{color:var(--muted);font-size:12px;text-align:right;padding:3px 6px}
 @media(max-width:380px){#signals .signal-label{font-size:12px}}
+
+.mini-help{font-size:13px;line-height:1.55;color:var(--muted);min-width:0;overflow-wrap:anywhere;margin:3px 0}
+.mini-help>summary{font-size:13px;line-height:1.4;padding:5px 2px;color:var(--gold);cursor:pointer;width:fit-content;min-height:28px}
+.mini-help[open]>summary{font-weight:600}
+.mini-help>p,.mini-help>div,.mini-help>dl{margin:4px 0 7px}
+.mini-help[open]{padding-bottom:4px}
+#replayAlert:not([hidden]){display:block;color:var(--gold);margin:5px 0}
+#sideGrid .rule{cursor:default}
+#sideGrid .sideChoice{display:flex;flex-flow:column;align-items:stretch;gap:7px;cursor:pointer;flex:1}
+.rule .mini-help{margin:0;cursor:auto}
+.rule .mini-help>summary{font-size:12px;padding:3px 1px;min-height:24px}
+#sideSettings .mini-help .sideLegend{margin:4px 0;font-size:12px}
+#modeHelp{margin-bottom:6px}
+#sideGrid{margin-top:10px}

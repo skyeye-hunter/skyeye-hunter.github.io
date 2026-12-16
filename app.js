@@ -200,7 +200,7 @@ function defaultSettings(){
 let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
 function normalize(s){initPlays(s);s.Keys=jointKeys(s.Keys);
   s.SideRules=migrateSides(s.SideRules);
-  if(!['profit','steps','observe'].includes(s.SideMode))s.SideMode='profit';
+  if(!['profit','observe'].includes(s.SideMode))s.SideMode='profit';
   s.Rules=s.Rules||[];s.Custom=s.Custom||[];s.Funds.LossSequence=s.Funds.LossSequence||['1','1','1'];s.Funds.WinSequence=s.Funds.WinSequence||['1','1','1'];s.Funds.DualWin=s.Funds.DualWin||clone(meta.settings.Funds.DualWin);s.Funds.DualLoss=s.Funds.DualLoss||clone(meta.settings.Funds.DualLoss);if(!s.Funds.Chip||!s.Funds.Chip.LockCount)s.Funds.Chip=clone(meta.settings.Funds.Chip);return s}
 function fundThreshold(capital,percent) {
   return Math.round(capital*percent/100);
@@ -239,12 +239,15 @@ try {
     if(validRoad && saved.SideVersion===143 && state.Sequence && !state.LegacyShoe && Array.isArray(saved.Settings?.SideRules)){
       state.Pre144={until:state.Sequence.length,rules:clone(saved.Settings.SideRules)};
     }
+    if(validRoad && saved.Sequence && !(saved.SideVersion>=152)){
+      state.Pre152={until:saved.Sequence.length,mode:saved.Settings?.SideMode||'steps'};
+    }
     try {state.Settings=validate(saved.Settings);}
     catch(error) {note('舊設定無法讀取：'+error.message);}
     delete state.Archives;
   }
 } catch(error) {note('本機資料無法讀取：'+error.message);}
-state.SideVersion=144;
+state.SideVersion=152;
 normalize(state.Settings);
 try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局；不再保留封存紀錄。')}}}catch(e){note('舊網頁資料未移轉')}
 state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
@@ -414,6 +417,11 @@ function sideDiagram(code,k){
   return svg;
 }
 let sideTab=0;
+function miniHelp(title,body){
+  const detail=el('details',null,'mini-help');
+  detail.append(el('summary',title),el('div',body));
+  return detail;
+}
 function drawSideGrid(){
   const stats=sideStats(),grid=$('sideGrid'),tabs=$('sideTabs');
   grid.replaceChildren();tabs.replaceChildren();
@@ -427,7 +435,7 @@ function drawSideGrid(){
       $('sideCount'+k).textContent=draft.SideRules[k].length+'/'+sideNames.length;
       for(const box of group.querySelectorAll('input')){
         box.checked=draft.SideRules[k].includes(box.value);
-        box.closest('label').classList.toggle('selected',box.checked);
+        box.closest('.rule').classList.toggle('selected',box.checked);
       }
     });
     const missing=sideLabels.filter((_,k)=>!draft.SideRules[k].length);
@@ -446,7 +454,7 @@ function drawSideGrid(){
     const group=el('div',null,'cards');group.setAttribute('aria-label',title+'圖形');
     groups.push(group);grid.append(group);
     for(const n of sideNames){
-      const card=el('label',null,'rule'),top=el('span',null,'ruletop'),box=el('input');
+      const card=el('article',null,'rule'),choice=el('label',null,'sideChoice'),top=el('span',null,'ruletop'),box=el('input');
       const [w,l]=stats[k][n],[caption,...samples]=sideExamples[n];
       box.type='checkbox';box.dataset.k=k;box.value=n;box.setAttribute('aria-label',title+' '+n);
       box.onchange=()=>{
@@ -457,7 +465,7 @@ function drawSideGrid(){
       top.append(box,el('strong',n),el('small',metric));
       const pictures=el('span',null,'sidePictures');
       pictures.append(...samples.map(code=>sideDiagram(code,k)));
-      card.append(top,pictures,el('small',caption));group.append(card);
+      choice.append(top,pictures);card.append(choice,miniHelp('圖形說明',caption));group.append(card);
     }
   });
   $('sideAll').onclick=()=>chooseSide(true,true);
@@ -466,9 +474,10 @@ function drawSideGrid(){
   $('sideCatNone').onclick=()=>chooseSide(false,false);
   $('patternTreasures').onchange=refresh;
   const describeMode=()=>{
+    $('replayAlert').hidden=!state.Sequence.length||draft.SideMode===state.Settings.SideMode;
+    $('modeHelp').open=false;
     $('sideHint').textContent=({
-      profit:'按未鎖定獲利計算，尾數不足 50 捨去。和局 5%（最低 100），莊對、閒對各 2.5%（各最低 50），幸運6 3%（最低 50，固定 1:12）。單選時無獲利仍可使用本金。複選時可用獲利不足整組金額，只顯示訊號。',
-      steps:'和注 50 起，和注達 100 才可配對子。未中加 50，每項最高 1,000。幸運6僅提示。',
+      profit:'所有籌碼法共用，主注關數、倍數或個別策略暫停不影響副注比例。當前輸贏扣除鎖利與本局主注後，和局取 5%（最低 100）、莊閒對各 2.5%（各最低 50）、幸運6 取 3%（最低 50，固定 1:12）。每項向下取整至 50，不足門檻只提示。單選同樣不使用本金，零獲利無副注。不追注，主注仍依籌碼設定。',
       observe:'僅統計與提示，不計入配注或輸贏。'
     })[draft.SideMode];
   };
@@ -489,7 +498,8 @@ function sideSelectionValid(){
 }
 function emptySide(){return {tie:0,bankerPair:0,playerPair:0,lucky:0}}
 function sideTotal(a){return a.tie+a.bankerPair+a.playerPair+(a.lucky||0)}
-function profitQuote(signal,quote,config){
+// Preserve the former calculations solely to replay already recorded rounds.
+function previousProfitQuote(signal,quote,config){
   const f=quote.State,options=patternOptions(state.Settings);
   const solo=!SkyEyeVotes.strategies.some(([k])=>k!=='treasures'&&options[k]);
   const main=Number(String(quote.Stake).replaceAll(',',''));
@@ -515,13 +525,43 @@ function profitQuote(signal,quote,config){
   const cost=sideTotal(a)*100;
   return cost>room||(!solo&&cost>profit)?emptySide():a;
 }
-function sideQuote(signal,quote,config,next){
-  if(state.LegacyShoe)return treasureQuote(signal,quote,config);
-  return state.Settings.SideMode==='profit'?profitQuote(signal,quote,config):stepQuote(signal,quote,config,next);
+// Account values in cents. The same balance is used for the display and replay.
+function remainingProfit(quote){
+  const main=Number(String(quote.Stake).replaceAll(',',''));
+  const {PNL,Locked=0}=quote.State;
+  if(![PNL,Locked,main].every(Number.isFinite)||main<0||Locked<0)return 0;
+  return Math.max(0,PNL-Locked-Math.round(main*100));
+}
+// No main strategy, progression or previous side results enter this calculation.
+function proportionalSides(signal,profit){
+  const a=emptySide();
+  if(!Number.isSafeInteger(profit)||profit<=0)return a;
+  function stake(bps,min){
+    const n=Math.floor(profit*bps/50000000)*50;
+    return n>=min?n:0;
+  }
+  if(signal.tie)a.tie=stake(500,100);
+  if(signal.pair)a.bankerPair=a.playerPair=stake(250,50);
+  if(signal.lucky)a.lucky=stake(300,50);
+  return sideTotal(a)*100<=profit?a:emptySide();
+}
+function sideQuote(signal,quote,{Target,Stop,Min,Max}){
+  if(state.Settings.SideMode!=='profit'||!patternOptions(state.Settings).treasures)return emptySide();
+  const {PNL}=quote.State;
+  if((Target>0&&PNL>=Target*100)||(Stop>0&&PNL<=-Stop*100))return emptySide();
+  const eligible={...signal,lucky:signal.lucky&&allowLuckySix(quote)};
+  const a=proportionalSides(eligible,remainingProfit(quote));
+  // Apply table limits only after allocating the independent amounts. Never round up.
+  const ceiling=Math.floor((Max??Number.MAX_SAFE_INTEGER)/50)*50;
+  for(const k of Object.keys(a)){
+    const amount=Math.min(a[k],ceiling);
+    a[k]=amount>=Math.max(Min||0,k==='tie'?100:50)?amount:0;
+  }
+  return a;
 }
 function stepQuote(signal,quote,config,next){
   const amounts=emptySide(),f=quote.State;
-  if(f.Paused||state.Settings.SideMode!=='steps')return amounts;
+  if(f.Paused)return amounts;
   const main=Number(String(quote.Stake).replaceAll(',',''));
   const min=Math.max(50,config.Min||0),cap=Math.floor(Math.min(config.Max||1000,1000)/50)*50;
   const room=Math.max(0,Math.floor(Math.min(config.Capital*100+f.PNL-f.Locked,config.Stop*100+f.PNL)/100)-main);
@@ -585,11 +625,17 @@ function settleTreasureBets(sequence,pairs,config,quote,fundStateAt) {
       const priorDiagonal=index<state.Pre144?.until;
       const signal=readSignals(marks,index,state.LegacyShoe?null:prior?state.Pre143.rules:priorDiagonal?state.Pre144.rules:state.Settings.SideRules,
         !!state.LegacyShoe||prior,!!state.LegacyShoe||prior||priorDiagonal);
-      if(signal.pair || signal.tie || (signal.lucky&&state.Settings.SideMode==='profit')){
+      if(signal.pair || signal.tie || (signal.lucky)){
         const opening={Stake:String(row.Stake),ActualSide:row.Side,
           State:{...fundStateAt(prefix),PNL:mainPNL+sidePNL}};
-        const stakes=sideQuote(signal,opening,config,next);
-        if(!state.LegacyShoe&&state.Settings.SideMode==='steps')advanceSteps(next,stakes,row.Result,pairs[index]);
+        const old=index<state.Pre152?.until;
+        let stakes;
+        if(!old)stakes=sideQuote(signal,opening,config);
+        else if(state.LegacyShoe)stakes=treasureQuote(signal,opening,config);
+        else if(state.Pre152.mode==='steps'){
+          stakes=stepQuote(signal,opening,config,next);
+          advanceSteps(next,stakes,row.Result,pairs[index]);
+        }else stakes=state.Pre152.mode==='profit'?previousProfitQuote(signal,opening,config):emptySide();
         const bets=settleTreasureRound(stakes,row.Result,pairs[index],marks[2][index]);
         if(bets.length){
           settlements.set(row.N,bets);
@@ -629,7 +675,7 @@ function renderTreasureSignal(sequence,pairs,quote,settings,next) {
   const signal=readSignals(sideMarks(sequence,pairs,state.Points),sequence.length,state.LegacyShoe?null:settings.SideRules,!!state.LegacyShoe);
   if(state.LegacyShoe||!allowLuckySix(quote)){signal.patterns[2]=[];signal.lucky=false}
   const {tie,pair,lucky,patterns}=signal;
-  const amounts=!active?emptySide():sideQuote(signal,quote,settings.Funds,next);
+  const amounts=!active?emptySide():sideQuote(signal,quote,settings.Funds);
   const title=[tie&&pair?'三寶':tie?'和':pair?'對子':'',lucky?'幸運6':''].filter(Boolean).join('＋');
   ball.hidden=!active||!title;
   ball.textContent=title;
@@ -640,8 +686,15 @@ function renderTreasureSignal(sequence,pairs,quote,settings,next) {
     const only=![amounts.tie,amounts.bankerPair,amounts.lucky][k];
     for(const pattern of list)extras.push({full:sideLabels[k]+'・'+pattern,only});
   });
-  details.hidden=!(active&&state.LegacyShoe);
-  details.textContent=details.hidden?'':'本靴沿用舊三寶，新靴切換';
+  const notes=[];
+  if(active&&settings.SideMode==='profit'){
+    const remaining=remainingProfit(quote);
+    notes.push('扣除主注後剩餘獲利 '+formatUnits.format(Math.floor(remaining/100)));
+    if(title&&!sideTotal(amounts))notes.push('僅提示，未配注');
+  }
+  if(active&&state.LegacyShoe)notes.push('本靴沿用舊圖形，新靴切換');
+  details.hidden=!notes.length;
+  details.textContent=notes.join('｜');
   return {amounts,extras};
 }
 
@@ -940,6 +993,7 @@ function saveDraft(id) {
 }
 
 function page(id) {
+  document.querySelectorAll('details.mini-help[open]').forEach(x=>x.open=false);
   document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);
   if(id==='home'){home();scrollTo(0,0);return;}
   draft=clone(state.Settings);
@@ -1068,12 +1122,12 @@ if(play){
  }]]){
  const b=el('button',label);b.onclick=act;bar.append(b)
  }
- box.append(top,pictures,el('small',c.Caption),bar);return box
+ box.append(top,pictures,miniHelp('策略說明',c.Caption),bar);return box
 }
 pictures.append(cardVisual(c));
 if(second)pictures.append(cardVisual(second));
 if(!second && group.items.length===1 && category!=='我的自訂' && /[BPRU]/.test(c.Sequence||'') && r.Name!=='和局聚集') pictures.append(cardVisual(mirroredCard(c)));
-box.append(top,pictures,el('small',c.Caption||r.Detail));if(category==='我的自訂'){let bar=el('div',null,'toolbar'),item=draft.Rules.find(x=>(x.Source==='棋盤路'?'棋盤幾何':x.Source)+'/'+x.ID===r.Key);for(let [t,fn] of [['編輯',()=>openCustom(item)],['複製',()=>openCustom({...item,ID:'X'+Date.now(),Name:item.Name+' 副本'},true)],['刪除',()=>{if(confirm('刪除此自訂策略？')){draft.Rules=draft.Rules.filter(x=>x.ID!==item.ID);draft.Keys=draft.Keys.filter(x=>x!==r.Key);draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).filter(x=>x!==r.Key));refreshCatalog()}}]]){let b=el('button',t);b.onclick=fn;bar.append(b)}box.append(bar)}return box});
+box.append(top,pictures,miniHelp('圖形說明',c.Caption||r.Detail));if(category==='我的自訂'){let bar=el('div',null,'toolbar'),item=draft.Rules.find(x=>(x.Source==='棋盤路'?'棋盤幾何':x.Source)+'/'+x.ID===r.Key);for(let [t,fn] of [['編輯',()=>openCustom(item)],['複製',()=>openCustom({...item,ID:'X'+Date.now(),Name:item.Name+' 副本'},true)],['刪除',()=>{if(confirm('刪除此自訂策略？')){draft.Rules=draft.Rules.filter(x=>x.ID!==item.ID);draft.Keys=draft.Keys.filter(x=>x!==r.Key);draft.Custom.forEach(p=>p.Keys=(p.Keys||[]).filter(x=>x!==r.Key));refreshCatalog()}}]]){let b=el('button',t);b.onclick=fn;bar.append(b)}box.append(bar)}return box});
 if(variants.length===1)return variants[0];
 const box=el('article',null,'rule strategy-group'),variantsRow=el('div',null,'strategy-variants');
 variantsRow.append(...variants);
@@ -1108,7 +1162,7 @@ function renderPlay(){
   const derived=playSources.slice(1).includes(p.Source),labels={...playNames};
   if(derived){labels.B='紅';labels.P='藍'}
   const opts=Object.entries(labels);
-  root.append(el('p','四路套用包含大路、大眼仔、小路及曱甴路。莊對應紅，閒對應藍。各路獨立中一次即停。和局條件請選棋盤路。'));
+  const guide=miniHelp('自訂策略說明','四路套用包含大路、大眼仔、小路及曱甴路。莊對應紅，閒對應藍。各路獨立中一次即停。和局條件請選棋盤路。');root.append(guide);
   function refreshSteps(){
     const view=$('pxSteps');
     view.replaceChildren();
@@ -1124,7 +1178,7 @@ function renderPlay(){
   if(p.Kind==='chain'){
     const pattern=field(g,'成立排列','pxPattern',p.Pattern,'text');
     pattern.oninput=()=>p.Pattern=pattern.value;
-    root.append(el('small','首段須從第一顆開始，不能截取長段末尾。可輸入莊閒或 B、P。和 T、幸運6 S、莊對 A、閒對 D、任一對子 X。'));
+    guide.append(el('p','首段須從第一顆開始，不能截取長段末尾。可輸入莊閒或 B、P。和 T、幸運6 S、莊對 A、閒對 D、任一對子 X。'));
     const tools=el('div',null,'toolbar');
     for(const [v,n] of opts){const b=el('button','＋'+n);b.onclick=()=>{if(p.Steps.length>=72)return note('最多 72 格');p.Steps+=v;refreshSteps()};tools.append(b)}
     root.append(tools);
@@ -1140,7 +1194,7 @@ function renderPlay(){
       p.Cols=n;p.Pattern=p.Pattern.padEnd(n*6,'?').slice(0,n*6);renderPlay()
     };
     clear.onclick=()=>{p.Pattern='?'.repeat(p.Cols*6);p.Targets=[];p.Steps='';renderPlay()};
-    tools.append(tool,resize,clear);root.append(tools,el('small','每欄由上往下六格。先畫條件，再依提示順序點目標。第 1 格定位牌型，後續每次未中前進一格。'));
+    tools.append(tool,resize,clear);root.append(tools);guide.append(el('p','每欄由上往下六格。先畫條件，再依提示順序點目標。第 1 格定位牌型，後續每次未中前進一格。'));
     const board=el('div',null,'board');
     function paint(){
       [...board.children].forEach((b,i)=>{
@@ -1163,7 +1217,7 @@ function renderPlay(){
     }
     paint();root.append(board);
   }
-  root.append(el('strong','目標順序（點 × 移除）'),steps,el('small','莊閒遇和不扣次數。和、對子及幸運6為獨立提示，不另計配注。'));
+  root.append(el('strong','目標順序（點 × 移除）'),steps);guide.append(el('p','莊閒遇和不扣次數。和、對子及幸運6為獨立提示，不另計配注。'));
   refreshSteps();
   const bar=el('div',null,'toolbar'),saveBtn=el('button','儲存策略','primary'),cancel=el('button','取消');
   cancel.onclick=()=>{edit=null;root.hidden=true};
@@ -1572,7 +1626,7 @@ async function readRoadFile(event) {
 
 $('openRoadImport').onclick = () => {
   $('roadImportMode').hidden = !state.Sequence;
-  $('roadImportDialog').showModal();
+  $('importHelp').open=false;$('roadImportDialog').showModal();
 };
 $('roadPick').onchange = readRoadFile;
 $('roadCamera').onchange = readRoadFile;
@@ -1616,7 +1670,7 @@ $('applyRoadImport').onclick = () => {
   if (state.Sequence && !append && !confirm('以匯入結果取代目前牌局？')) return;
   const expected = Number($('roadExpected').value);
   if (expected && expected !== entries.length && !confirm(`平台填寫 ${expected} 局，本次只匯入可見的 ${entries.length} 局。繼續？`)) return;
-  if(!append){state.LegacyShoe=false;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;}
+  if(!append){state.LegacyShoe=false;delete state.Pre152;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;}
   pendingPairs=0;renderPairInput();
   state.SixKnown=[...(append?state.SixKnown:[]),...entries.map(row=>row.point!=null)];
   state.Points = [...(append ? state.Points : []), ...entries.map(row => row.point)];
@@ -1647,7 +1701,7 @@ function fitResultButtonLabels() {
   }
 }
 
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{discardDraft(b.closest('.page').id);page('home')});document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Points.push(b.id==='luckySix'?6:null);state.SixKnown.push(true);state.Pairs.push(pendingPairs);pendingPairs=0;renderPairInput();state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();if(state.BeforePlays)state.BeforePlays=Math.min(state.BeforePlays,state.Sequence.length);if(state.Pre144)state.Pre144.until=Math.min(state.Pre144.until,state.Sequence.length);if(state.Pre143)state.Pre143.until=Math.min(state.Pre143.until,state.Sequence.length);state.SixKnown.pop();if(!state.Sequence)state.LegacyShoe=false;state.Pairs.pop();pendingPairs=0;renderPairInput();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];delete state.Pre143;delete state.Pre144;delete state.BeforePlays;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];pendingPairs=0;renderPairInput();delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{discardDraft(b.closest('.page').id);page('home')});document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{if(state.Sequence.length>=400)return note('單靴最多400局');state.Points.push(b.id==='luckySix'?6:null);state.SixKnown.push(true);state.Pairs.push(pendingPairs);pendingPairs=0;renderPairInput();state.Sequence+=b.dataset.result;save();home()});$('undo').onclick=()=>{state.Sequence=state.Sequence.slice(0,-1);state.Points.pop();if(state.Pre152)state.Pre152.until=Math.min(state.Pre152.until,state.Sequence.length);if(state.BeforePlays)state.BeforePlays=Math.min(state.BeforePlays,state.Sequence.length);if(state.Pre144)state.Pre144.until=Math.min(state.Pre144.until,state.Sequence.length);if(state.Pre143)state.Pre143.until=Math.min(state.Pre143.until,state.Sequence.length);state.SixKnown.pop();if(!state.Sequence)state.LegacyShoe=false;state.Pairs.pop();pendingPairs=0;renderPairInput();save();home()};$('newshoe').onclick=()=>{if(!state.Sequence||!confirm('清除本靴所有紀錄並開新靴？不保留歷史。'))return;state.Sequence='';state.Points=[];delete state.Pre152;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];pendingPairs=0;renderPairInput();delete state.Archives;save();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
 const factoryReset=$('factoryReset');
 factoryReset.addEventListener('click',event=>{
   event.preventDefault();

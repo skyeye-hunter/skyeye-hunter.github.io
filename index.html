@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20261215-v150"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261212-v135"></script><script defer src="strategy-votes.js?v=20261211-v129"></script><script defer src="settings-snapshot.js?v=20261215-v150"></script><script defer src="app.js?v=20261215-v150"></script><link rel="stylesheet" href="settings-snapshot.css?v=20261210-v117"></head><body><section class="home-license" id="homeLicense" aria-labelledby="homeLicenseHeading">
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20261216-v152-r1"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261212-v135"></script><script defer src="strategy-votes.js?v=20261211-v129"></script><script defer src="settings-snapshot.js?v=20261216-v152-r1"></script><script defer src="app.js?v=20261216-v152-r1"></script><link rel="stylesheet" href="settings-snapshot.css?v=20261210-v117"></head><body><section class="home-license" id="homeLicense" aria-labelledby="homeLicenseHeading">
   <div class="home-license-card">
     <img src="icon-192.png" alt="" width="72" height="72">
     <h1 id="homeLicenseHeading">天眼獵手</h1>
@@ -19,7 +19,7 @@
 <label><input type="checkbox" id="patternTriPower">Tri-Power</label>
 <label><input type="checkbox" id="patternOperator">天眼 操盤手</label>
 <label><input type="checkbox" id="patternTreasures">三寶＋幸運6</label>
-</div><details class="panel strategy-help" id="strategyHelp">
+</div><details class="mini-help strategy-help" id="strategyHelp">
   <summary>策略說明</summary>
   <dl>
     <dt>圖形判斷</dt><dd>依已勾選的牌路圖形判斷莊閒方向。</dd>
@@ -29,19 +29,18 @@
     <dt>Tri-Power</dt><dd>順打開始，連錯兩次切換順反。切換後第一個非和局若又錯，立即切回。</dd>
     <dt>天眼 操盤手</dt><dd>只有莊或閒其中一方的三路問路全紅時投一票。</dd>
     <dt>三寶＋幸運6</dt><dd>和局、對子、幸運6分別連續兩局後，第3局起跟龍，跨欄延續至中斷。莊對與閒對交替也算連續。其他圖形第5局起判斷，斜向連線合併對角雙點及斜線，沿同方向兩格起算，不參與莊閒投票。按幸運6即記錄莊6點，可先勾莊對、閒對。獲利金模式的幸運6固定按 1:12 結算，不區分張數。主方向為閒時不配幸運6。</dd>
-  </dl><p>「每次加 50」模式的和注從 50 起，不超過主注。同局和注達 100 才能配對子，兩邊各從 50 起。未中加 50，各項最高 1,000。和中只重置和注，任一對中重置雙方。無配注時保留進度。</p>
-<p>「使用獲利金」依各項圖形獨立配注，受限紅及可用資金限制。勾選項目參與提示，未勾選仍統計本靴。未知結果不計入命中率。更改設定會重算本靴，升級前已記錄的局數沿用原圖形規則。</p>
+  </dl><p>所有籌碼法的副注獨立計算，只使用扣除鎖利金與本局主注後的剩餘獲利。低於最低配注直接跳過，不補足、不追注。主注仍可能超過獲利。</p>
+<p>「剩餘獲利金」依各項圖形獨立配注，受限紅及可用資金限制。勾選項目參與提示，未勾選仍統計本靴。未知結果不計入命中率。更改設定會重算本靴，升級前已記錄的局數沿用原圖形規則。</p>
 
   <p>三株路各自推薦，最多三顆，命中即停。和局不占格。</p>
   <p>推薦清單會列出同方向的各路圖形，圖形判斷合計一票。每一路的長龍同時包含兩種顏色。依牌路配注時，平票或零票觀望。</p>
 </details><div class="pagehead"><h2>天眼獵手｜牌路策略管理</h2><button id="strategyDefaults">套入預設</button><button id="comboMenu">組合選單 ▾</button></div><div id="combos" class="panel" hidden><div class="toolbar"><select id="preset"></select><button id="loadPreset">載入</button><button id="savePreset">儲存組合</button><button id="deletePreset">刪除組合</button></div></div><details class="panel" id="sideSettings"><summary>三寶＋幸運6設定</summary>
-<p id="sideLegacy" hidden>本靴沿用舊三寶規則，下列設定從新靴生效。</p>
-<div class="toolbar"><label>配注模式 <select id="sideMode"><option value="profit">使用獲利金</option><option value="observe">只統計與提示</option><option value="steps">每次加 50</option></select></label><button type="button" id="sideReset">恢復三寶預設</button></div>
-<p id="sideHint"></p><small>切換模式並套用會重算本靴。</small><div class="toolbar sideTools"><span id="sideTotal"></span><button id="sideAll">全部選取</button><button id="sideNone">全部取消</button><button id="sideCatAll">本類全選</button><button id="sideCatNone">本類取消</button></div>
+<p id="sideLegacy" hidden>本靴沿用舊圖形規則，下列設定從新靴生效。</p>
+<div class="toolbar"><label>配注模式 <select id="sideMode"><option value="profit" selected>剩餘獲利金</option><option value="observe">只統計與提示</option></select></label><button type="button" id="sideReset">恢復三寶預設</button></div>
+<details class="mini-help" id="modeHelp"><summary>配注說明</summary><p id="sideHint"></p><small class="sideLegend">虛線圈表示下一格 · 數據為本靴統計</small></details><small id="replayAlert" hidden>切換模式並套用會重算本靴。</small><div class="toolbar sideTools"><span id="sideTotal"></span><button id="sideAll">全部選取</button><button id="sideNone">全部取消</button><button id="sideCatAll">本類全選</button><button id="sideCatNone">本類取消</button></div>
 <div id="sideTabs" aria-label="訊號分類"></div>
 <p id="sideWarning" role="alert" hidden></p>
-<small class="sideLegend">虛線圈表示下一格 · 數據為本靴統計</small>
-<div id="sideGrid"></div></details><details id="graphicSettings"  class="panel"><summary>圖形判斷設定</summary><div class="formgrid"><label>圖形衝突處理<select id="mode"></select></label><label>圖形破路處理<select id="retry"><option value="0">破路放棄</option><option value="1">破路綜合五路續押</option></select></label><div id="retryFields" class="formgrid" hidden><label>最低推薦占比 (%)<input id="threshold" type="number" min="51" max="100"></label><label>最多續押回數<input id="maxRetry" type="number" min="1" max="10"></label></div></div><div class="toolbar"><span id="selection"></span><button id="all">全部選取</button><button id="none">全部取消</button><button id="categoryAll">本類全選</button><button id="categoryNone">本類取消</button><button id="addCustom">＋ 自訂策略</button></div><div id="customEditor" class="panel" hidden></div><div class="strategybody"><div id="categories"></div><div id="cards" class="cards"></div></div></details><div class="snapshot-actions"><button type="button" id="strategySnapshot">設定快照</button></div><div class="footerbuttons"><button data-back>取消返回</button><button id="applyStrategy" class="primary">套用並返回</button></div></section><section id="fund" class="page" hidden><h2>天眼獵手｜籌碼設定</h2><div class="panel"><div class="formgrid"><label>籌碼法<select id="kind"></select></label><label>方向<select id="fundDirection"><option value="0">依牌路</option><option value="66">固定莊</option><option value="80">固定閒</option><option value="84">固定和</option></select></label></div><div id="commonFields" class="formgrid common"></div></div><div id="special"></div><details class="panel"><summary>使用說明</summary><p id="fundHelp" style="white-space:pre-line"></p></details><ul id="fundValidation" role="status" hidden></ul><div class="snapshot-actions"><button type="button" id="fundSnapshot">設定快照</button></div><div class="footerbuttons"><button id="resetFund">恢復預設</button><button data-back>取消返回</button><button class="primary" id="applyFund">套用設定</button></div></section></main><dialog id="settingsSnapshotDialog" aria-labelledby="settingsSnapshotTitle">
+<div id="sideGrid"></div></details><details id="graphicSettings"  class="panel"><summary>圖形判斷設定</summary><div class="formgrid"><label>圖形衝突處理<select id="mode"></select></label><label>圖形破路處理<select id="retry"><option value="0">破路放棄</option><option value="1">破路綜合五路續押</option></select></label><div id="retryFields" class="formgrid" hidden><label>最低推薦占比 (%)<input id="threshold" type="number" min="51" max="100"></label><label>最多續押回數<input id="maxRetry" type="number" min="1" max="10"></label></div></div><div class="toolbar"><span id="selection"></span><button id="all">全部選取</button><button id="none">全部取消</button><button id="categoryAll">本類全選</button><button id="categoryNone">本類取消</button><button id="addCustom">＋ 自訂策略</button></div><div id="customEditor" class="panel" hidden></div><div class="strategybody"><div id="categories"></div><div id="cards" class="cards"></div></div></details><div class="snapshot-actions"><button type="button" id="strategySnapshot">設定快照</button></div><div class="footerbuttons"><button data-back>取消返回</button><button id="applyStrategy" class="primary">套用並返回</button></div></section><section id="fund" class="page" hidden><h2>天眼獵手｜籌碼設定</h2><div class="panel"><div class="formgrid"><label>籌碼法<select id="kind"></select></label><label>方向<select id="fundDirection"><option value="0">依牌路</option><option value="66">固定莊</option><option value="80">固定閒</option><option value="84">固定和</option></select></label></div><div id="commonFields" class="formgrid common"></div></div><div id="special"></div><details class="mini-help"><summary>籌碼說明</summary><p id="fundHelp" style="white-space:pre-line"></p></details><ul id="fundValidation" role="status" hidden></ul><div class="snapshot-actions"><button type="button" id="fundSnapshot">設定快照</button></div><div class="footerbuttons"><button id="resetFund">恢復預設</button><button data-back>取消返回</button><button class="primary" id="applyFund">套用設定</button></div></section></main><dialog id="settingsSnapshotDialog" aria-labelledby="settingsSnapshotTitle">
   <form method="dialog" class="snapshot-head">
     <h2 id="settingsSnapshotTitle">設定快照</h2>
     <a class="button" id="settingsSnapshotDownload">儲存圖片</a>
@@ -55,7 +54,7 @@
     <label class="button">選擇截圖<input id="roadPick" type="file" accept="image/*"></label>
     <label class="button">拍照<input id="roadCamera" type="file" accept="image/*" capture="environment"></label>
   </div>
-  <p>選圖後會自動框選珠盤路。框錯時，點格線的兩個對角重新選。</p>
+  <details class="mini-help" id="importHelp"><summary>匯入說明</summary><p>選圖後會自動框選珠盤路。框錯時，點格線的兩個對角重新選。</p></details>
   <div class="formgrid">
     <label>框內欄數<input id="roadColumns" type="number" min="1" max="60" value="6" inputmode="numeric"></label>
     <label>平台總局數<input id="roadExpected" type="number" min="1" max="400" inputmode="numeric" placeholder="選填"></label>
