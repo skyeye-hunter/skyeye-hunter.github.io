@@ -45,6 +45,7 @@ function legacyChains(s){
   });
 }
 function nativeSettings(s,op){
+  if(s?.Funds?.Kind==='snow29')s={...s,Funds:{...meta.settings.Funds,Direction:0}};
   if(!s?.Plays)return s;
   const {Plays,Keys,...rest}=s;
   const replayed=new Set(op==='home'?legacyChains(s).map(p=>p.legacyKey):[]);
@@ -193,7 +194,7 @@ function defaultSettings(){
     Stop:fundThreshold(capital,factoryFundPercents.StopPct),
     Min:min,
     Max:250000,
-    planned:0,
+    planned:0, SnowRounds:4, SnowMultiple:2, DrawEnabled:0, DrawPct:15,
     DualWin:['1','1','2','4','2','4','8','4','8','16','8','16','32'],
     DualLoss:dualLoss
   });
@@ -213,7 +214,23 @@ function fundThreshold(capital,percent) {
   return Math.round(capital*percent/100);
 }
 
+function normalizeNewFund(f){
+  if(!Number.isInteger(f.SnowRounds)||f.SnowRounds<1||f.SnowRounds>50)f.SnowRounds=4;
+  if(![2,3,4].includes(f.SnowMultiple))f.SnowMultiple=2;
+  f.DrawEnabled=f.DrawEnabled===1?1:0;
+  if(!Number.isInteger(f.DrawPct)||f.DrawPct<1||f.DrawPct>100)f.DrawPct=15;
+}
+function snowConfig(f){return {capital:f.Capital,min:f.Min,max:f.Max,rounds:f.SnowRounds,multiple:f.SnowMultiple}}
+function validateSnow(f){
+  const plan=SkyEyeV155.plan(snowConfig(f));
+  if(!plan.valid)throw Error('起注或末關超出投注金額限制，請調整操作金、關數或最低／最高投注金額。');
+  if(f.Direction===84)throw Error('#29 僅支援莊、閒主注。');
+  if(plan.base>f.Stop)throw Error('首注超過停損金額。');
+  f.Flat=plan.base;
+  return plan;
+}
 function restoreFundPercents(fund) {
+  normalizeNewFund(fund);
   for(const [key,amountKey,max] of [['TargetPct','Target',Number.MAX_SAFE_INTEGER],['StopPct','Stop',100]]){
     const fallback=factoryFundPercents[key];
     let percent=fund[key];
@@ -228,7 +245,7 @@ function restoreFundPercents(fund) {
   }
 }
 
-function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);restoreFundPercents(s.Funds);call('validate',{Settings:s});return s}
+function validate(s){if(!s||!s.Funds||!Array.isArray(s.Keys))throw Error('設定格式錯誤');normalize(s);restoreFundPercents(s.Funds);if(s.Funds.Kind==='snow29')validateSnow(s.Funds);call('validate',{Settings:s});return s}
 try {
   const raw=localStorage.getItem(KEY);
   if(raw){
@@ -692,17 +709,23 @@ function renderRoundAmount(quote, amounts, fixedDirection) {
   $('stake').textContent = formatUnits.format(total);
   $('actualDirection').textContent = total
     ? parts.join('｜')
-    : quote.ActualSide ? quote.State.Paused || '未達配注條件' : '';
+    : quote.State.Paused || (quote.ActualSide?'未達配注條件':'');
 }
 
 function allowLuckySix(quote){return quote.ActualSide!==80}
-function renderTreasureSignal(sequence,pairs,quote,settings,next) {
+function currentSideAmounts(sequence,pairs,quote,settings){
+  if(!patternOptions(settings).treasures)return emptySide();
+  const signal=readSignals(sideMarks(sequence,pairs,state.Points),sequence.length,state.LegacyShoe?null:settings.SideRules,!!state.LegacyShoe);
+  if(state.LegacyShoe||!allowLuckySix(quote))signal.lucky=false;
+  return sideQuote(signal,quote,settings.Funds);
+}
+function renderTreasureSignal(sequence,pairs,quote,settings,next,overrideAmounts) {
   const ball=$('treasureDirection'), details=$('treasureQuote');
   const active=patternOptions(settings).treasures;
   const signal=readSignals(sideMarks(sequence,pairs,state.Points),sequence.length,state.LegacyShoe?null:settings.SideRules,!!state.LegacyShoe);
   if(state.LegacyShoe||!allowLuckySix(quote)){signal.patterns[2]=[];signal.lucky=false}
   const {tie,pair,lucky,patterns}=signal;
-  const amounts=!active?emptySide():sideQuote(signal,quote,settings.Funds);
+  const amounts=overrideAmounts??(!active?emptySide():sideQuote(signal,quote,settings.Funds));
   const title=[tie&&pair?'三寶':tie?'和':pair?'對子':'',lucky?'幸運6':''].filter(Boolean).join('＋');
   ball.hidden=!active||!title;
   ball.textContent=title;
@@ -890,6 +913,39 @@ function readFundQuote(sequence,settings) {
   return result;
 }
 
+function replaySnowball(seq,rounds,settings,options){
+  const f=settings.Funds,marks=options.treasures?sideMarks(seq,state.Pairs,state.Points):null;
+  const directions=rounds.map((x,i)=>i<SkyEyeVotes.openingRounds?0:f.Direction||x.Side);
+  return SkyEyeReplay.snow({sequence:seq,directions,config:snowConfig(f),drawPct:f.DrawEnabled?f.DrawPct:0,target:f.Target,stop:f.Stop,
+    sideAt:(i,opening)=>{
+      if(!marks)return {amounts:emptySide(),bets:[]};
+      const prior=i<state.Pre143?.until,diagonal=i<state.Pre144?.until;
+      const signal=readSignals(marks,i,state.LegacyShoe?null:prior?state.Pre143.rules:diagonal?state.Pre144.rules:settings.SideRules,!!state.LegacyShoe||prior,!!state.LegacyShoe||prior||diagonal);
+      if(state.LegacyShoe||!allowLuckySix(opening))signal.lucky=false;
+      const amounts=sideQuote(signal,opening,f);
+      return {amounts,bets:i<seq.length?settleTreasureRound(amounts,seq.charCodeAt(i),state.Pairs[i],marks[2][i]):[]};
+    }});
+}
+function guardNativeReplay(seq,replay,sideReplay,settings){
+  const config=settings.Funds,raw=replay.fund;
+  const opening={...raw,State:{...raw.State,PNL:raw.State.PNL+(sideReplay?.delta??0)}};
+  const currentSide=currentSideAmounts(seq,state.Pairs,opening,settings);
+  const draw=SkyEyeReplay.scan({capital:config.Capital,pct:config.DrawPct,rows:raw.Rows||[],settlements:sideReplay?.settlements,currentMain:raw.Stake,currentSide});
+  if(!draw.reason)return {fund:raw,side:sideReplay,currentSide,draw};
+  const cut=draw.cut;
+  const prefix=cut===seq.length?raw:readFundQuote(seq.slice(0,cut),replay.settingsAt(cut));
+  const rows=(raw.Rows||[]).slice(0,cut);
+  for(let i=cut;i<seq.length;i++)rows.push({N:i+1,Side:0,Result:seq.charCodeAt(i),Stake:0,Delta:0,PNL:prefix.State.PNL,Label:draw.reason});
+  let side=null;
+  if(sideReplay){
+    const settlements=new Map([...sideReplay.settlements].filter(([n])=>n<=cut));
+    const bets=[...settlements.values()].flat();
+    side={...sideReplay,settlements,delta:bets.reduce((s,b)=>s+(b.delta??0),0),turnover:bets.reduce((s,b)=>s+b.amount*100,0),drawdown:draw.maxGap};
+  }
+  const fund={...prefix,ActualSide:raw.ActualSide,Stake:'0',Rows:rows,State:{...prefix.State,Skip:prefix.State.Skip+seq.length-cut,Paused:draw.reason}};
+  return {fund,side,currentSide:emptySide(),draw};
+}
+
 function renderTwin(){
   const active=!!state.Twin, f=SkyTwin.classify(state.Sequence), options=patternOptions(state.Settings);
   $('twInline').hidden=!active;
@@ -1016,33 +1072,42 @@ async function home(resizing=false){
   try {
     $('wallet').previousElementSibling.textContent='可用餘額';
     $('pnl').previousElementSibling.textContent='當前輸贏';
-    await loadFundCore();
+    const isSnow=settings.Funds.Kind==='snow29';
+    if(!isSnow)await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
     const r=call('home',{Sequence:seq,Settings:settings});
     if(voteCache.settings!==settings)voteCache={settings,graphics:new Map(),fundStates:new Map()};
     const plays=options.graphics?playHistory(seq,settings):null;
     const graphicVote=options.graphics?await graphForecasts(seq,settings,generation,plays):()=>0;
     if(!graphicVote || generation!==quoteGeneration || $('home').hidden)return;
-    const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings));
-    const {fund:quote,rounds}=replay, current=rounds.at(-1), f=quote.State;
+    let quote,rounds,sideReplay,currentSide,drawInfo;
     const fundStates=voteCache.fundStates;
-    fundStates.set(seq,f);
-    const sideReplay=options.treasures ? settleTreasureBets(seq,state.Pairs,settings.Funds,quote,prefix=>{
-      if(!fundStates.has(prefix)){
-        fundStates.set(prefix,readFundQuote(prefix,replay.settingsAt(prefix.length)).State);
+    if(isSnow){
+      rounds=SkyEyeVotes.trace(seq,options,graphicVote);
+      const result=replaySnowball(seq,rounds,settings,options);
+      ({fund:quote,side:sideReplay,currentSide,draw:drawInfo}=result);
+    }else{
+      const replay=SkyEyeVotes.quote(seq,options,graphicVote,settings,Settings=>readFundQuote(seq,Settings));
+      ({fund:quote,rounds}=replay);
+      fundStates.set(seq,quote.State);
+      sideReplay=options.treasures?settleTreasureBets(seq,state.Pairs,settings.Funds,quote,prefix=>{
+        if(!fundStates.has(prefix))fundStates.set(prefix,readFundQuote(prefix,replay.settingsAt(prefix.length)).State);
+        return fundStates.get(prefix);
+      }):null;
+      if(settings.Funds.DrawEnabled){
+        const result=guardNativeReplay(seq,replay,sideReplay,settings);
+        ({fund:quote,side:sideReplay,currentSide,draw:drawInfo}=result);
       }
-      return fundStates.get(prefix);
-    }) : null;
-    if(fundStates.size>500){
-      for(const prefix of fundStates.keys())if(!seq.startsWith(prefix))fundStates.delete(prefix);
+      if(fundStates.size>500)for(const prefix of fundStates.keys())if(!seq.startsWith(prefix))fundStates.delete(prefix);
     }
+    const current=rounds.at(-1),f=quote.State;
     const pnl=f.PNL+(sideReplay?.delta??0);
     const displayQuote={...quote,State:{...f,PNL:pnl}};
     const reason=seq.length<SkyEyeVotes.openingRounds?'起局觀望':current.B && current.B===current.P?'平票觀望':'';
     renderStatus(seq.length,current,reason);
     $('direction').textContent=name(quote.ActualSide);
     $('direction').className='direction '+({66:'B',80:'P',84:'T'}[quote.ActualSide]||'wait');
-    const {amounts,extras}=renderTreasureSignal(seq,state.Pairs,displayQuote,settings,sideReplay?.next);
+    const {amounts,extras}=renderTreasureSignal(seq,state.Pairs,displayQuote,settings,sideReplay?.next,currentSide);
     renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
     $('treasureContext').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
@@ -1065,8 +1130,8 @@ async function home(resizing=false){
     $('wallet').textContent=sideReplay?.delta ? formatUnits.format(Math.round(settings.Funds.Capital+(pnl-f.Locked)/100)) : quote.Wallet;
     $('pnl').textContent=sideReplay?.delta ? deltaText(pnl) : quote.Profit;
     $('pnl').className=pnl>0?'pos':pnl<0?'neg':'';
-    $('fundname').textContent=meta.menu.find(m=>m.Kind===settings.Funds.Kind)?.Name||'';
-    $('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${quote.Position}｜${f.Paused||'進行中'}｜投注量 ${sideReplay?.turnover?formatUnits.format((f.Turnover+sideReplay.turnover)/100):quote.Turnover}｜鎖利 ${quote.Locked}｜回撤 ${sideReplay?.turnover?formatUnits.format(sideReplay.drawdown/100):quote.Drawdown}`;
+    $('fundname').textContent=isSnow?'#29 操作金滾雪球（勝進）':meta.menu.find(m=>m.Kind===settings.Funds.Kind)?.Name||'';
+    $('fundstats').textContent=`中${f.W} 掛${f.L} 和退${f.T} 略過${f.Skip}\n${quote.Position}｜${f.Paused||'進行中'}｜投注量 ${sideReplay?.turnover?formatUnits.format((f.Turnover+sideReplay.turnover)/100):quote.Turnover}｜鎖利 ${quote.Locked}｜回撤 ${drawInfo?formatUnits.format(drawInfo.maxGap/100)+'（'+drawInfo.maxPct.toFixed(2)+'%）':sideReplay?.turnover?formatUnits.format(sideReplay.drawdown/100):quote.Drawdown}`;
     checkRoundLimit(f,settings.Funds.planned);
   } catch(error) {
     if(generation!==quoteGeneration) return;
@@ -1397,7 +1462,7 @@ const readNum=id=>{
   return Number(x.value);
 };
 const seqList=value=>value.split(/[,/]/).map(part=>part.trim());
-const automaticBaseKind=kind=>kind==='win99'||Object.hasOwn(lossMultiplierField,kind);
+const automaticBaseKind=kind=>kind==='snow29'||kind==='win99'||Object.hasOwn(lossMultiplierField,kind);
 const manualBaseHidden=kind=>['layer66','equal26','budget09'].includes(kind);
 
 function scaledMultiplier(value){
@@ -1425,6 +1490,18 @@ function automaticBaseQuote(kind,capital,multipliers=[],min){
 function updateAutomaticBase(kind){
   if(!automaticBaseKind(kind))return null;
   const capital=Number($('fCapital').value);
+  if(kind==='snow29'){
+    const preview=$('snowPreview');
+    try{
+      const config={capital,min:Number($('fMin').value),max:Number($('fMax').value),rounds:Number($('snowRounds').value),multiple:Number($('snowMultiple').value)};
+      const limits=SkyEyeV155.limits({...config,rounds:1});
+      if(preview)preview.textContent='實際可設定關數：'+(limits.valid.join('、')||'無')+'｜最高 '+limits.max+' 關';
+      const plan=SkyEyeV155.plan(config);
+      $('fFlat').value=plan.base;
+      if(preview)preview.textContent+='｜起注 '+formatUnits.format(plan.base)+'｜末關 '+formatUnits.format(plan.last)+'｜總倍率 '+plan.totalMultiplier+'｜總金額 '+formatUnits.format(plan.total);
+      return {...plan,first:plan.base};
+    }catch(e){$('fFlat').value='';if(preview&&!preview.textContent.includes('實際可設定'))preview.textContent='請輸入有效的操作金、關數與金額上下限。';return null;}
+  }
   const lossId=lossMultiplierField[kind];
   const multipliers=lossId?seqList($(lossId)?.value||''):[];
   const quote=automaticBaseQuote(kind,capital,multipliers,Number($('fMin').value));
@@ -1437,8 +1514,11 @@ function fundMode(){
 }
 function fundForm(){
   const f=draft.Funds;
+  normalizeNewFund(f);
   prevKind=f.Kind;
-  select('kind',meta.menu.map(m=>[m.Kind,m.Name]),f.Kind);fundMode();
+  select('kind',[...meta.menu.map(m=>[m.Kind,m.Name]),['snow29','#29 操作金滾雪球（勝進）']],f.Kind);fundMode();
+  $('fundDirection').querySelector('option[value="84"]').disabled=f.Kind==='snow29';
+  if(f.Kind==='snow29'&&f.Direction===84)f.Direction=0;
   $('fundDirection').value=f.Direction;
   const g=$('commonFields'), automatic=automaticBaseKind(f.Kind);
   g.replaceChildren();
@@ -1446,7 +1526,8 @@ function fundForm(){
     let value=f[key];
     if(key==='planned')value=f.planned||0;
     if(key==='Flat'&&!automatic)value=f.ManualFlat??f.Flat;
-    const input=field(g,key==='Flat'&&automatic?'基本注額（自動）':label,'f'+key,value);
+    const title=f.Kind==='snow29'&&key==='Min'?'最低投注金額':f.Kind==='snow29'&&key==='Max'?'最高投注金額':key==='Flat'&&automatic?'基本注額（自動）':label;
+    const input=field(g,title,'f'+key,value);
     input.step='1';
     input.inputMode='numeric';
     input.min=key==='planned'?'0':'1';
@@ -1457,9 +1538,12 @@ function fundForm(){
     }
     if(key==='TargetPct'&&f.Kind==='equal26')input.parentElement.hidden=true;
   }
+  selectLabel(g,'共用回撤風控','fDrawEnabled',[[0,'關閉'],[1,'啟用']],f.DrawEnabled);
+  const drawInput=field(g,'最大允許回撤 (%)','fDrawPct',f.DrawPct);
+  drawInput.min=1;drawInput.max=100;drawInput.step=1;drawInput.inputMode='numeric';
   specialForm();
   if(automatic){
-    const hint=f.Kind==='win99'?'基本注額＝操作金 ÷ 20，向下取整數。'
+    const hint=f.Kind==='snow29'?'起注按本輪可用操作金除以總倍率，向下取整數。':f.Kind==='win99'?'基本注額＝操作金 ÷ 20，向下取整數。'
       :f.Kind==='dual27'?'基本注額＝操作金 ÷ 負追倍率總和 ÷ 3。最低限紅 1～9 時向下取到個位，10 以上向下取到十位。'
       :'基本注額＝操作金 ÷ 負追倍率總和 ÷ 3，向下取到十位。';
     $('fundHelp').textContent=hint+'\n'+$('fundHelp').textContent;
@@ -1495,11 +1579,19 @@ function readCommon(){
   Object.assign(f,{
     Capital:cap, TargetPct:targetPct, StopPct:stopPct,
     Target:fundThreshold(cap,targetPct), Stop:fundThreshold(cap,stopPct),
-    Min:min, Max:max, planned, Direction:Number($('fundDirection').value)
+    Min:min, Max:max, planned, Direction:Number($('fundDirection').value), DrawEnabled:Number($('fDrawEnabled').value), DrawPct:readCommonInteger('DrawPct')
   });
 }
-function readSpecial(kind){let f=draft.Funds;if(kind==='layer66'){let custom=$('layerMode').value==='custom';let grid=[];for(let i=0;i<4;i++){let x=$('layerSeq'+i);if(!x){grid.push((f.Grid?.[i]||[]).join(','));continue}grid.push(x.value.trim().replaceAll('/',','))}f.Grid=call('parseGrid',{Sequence:grid.join(';')});f.layerRules=custom?Array.from({length:3},(_,i)=>Object.fromEntries(['winMode','winCount','winTarget','lossMode','lossCount','lossTarget'].map(k=>[k,readNum(k+i)]))):null}if(kind==='loss00'||kind==='win99'){let x=seqList($('sequence').value);f.Sequence=x;f[kind==='loss00'?'LossSequence':'WinSequence']=x}if(kind==='dual27'){f.DualWin=seqList($('dualWin').value);f.DualLoss=seqList($('dualLoss').value)}if(kind==='equal26'){f.EqualMin=readNum('equalMin');f.EqualMax=readNum('equalMax')}for(let [k] of chipFields[kind]||[]){f.Chip[k]=['Attack','Retreat'].includes(k)?$('chip'+k).value:readNum('chip'+k)}if($('autoLock'))f.Chip.AutoLock=readNum('autoLock')}
-function specialForm(){let f=draft.Funds,k=f.Kind,p=$('special');p.replaceChildren();if(k==='layer66'){let custom=!!f.layerRules?.length,wrapper=el('div',null,'panel');let sel=selectLabel(wrapper,'#66 分層配注','layerMode',[['custom','自訂跳層（3層）'],['legacy','舊版相容（4層）']],custom?'custom':'legacy');p.append(wrapper);for(let i=0;i<(custom?3:4);i++){let card=el('article',null,'panel layer');card.append(el('h2','第 '+(i+1)+' 層'));let seq=field(card,'金額序列','layerSeq'+i,(f.Grid?.[i]||[]).join('/'),'text');seq.parentElement.className='seq';if(custom){let r=f.layerRules[i];for(let [key,title,opts] of [['loss','掛牌條件',[[0,'輪掛'],[1,'期掛']]],['win','中獎條件',[[0,'期中'],[1,'連中']]]]){let row=el('div',null,'line'),mode=el('select'),count=el('input'),target=el('select');mode.id=key+'Mode'+i;count.id=key+'Count'+i;target.id=key+'Target'+i;select(mode,opts,r[key+'Mode']);count.type='number';count.value=r[key+'Count'];count.setAttribute('aria-label',title+'次數');select(target,[[0,'不跳'],[1,'跳第一層'],[2,'跳第二層'],[3,'跳第三層']],r[key+'Target']);row.append(el('span',title),mode,count,target);card.append(row)}}p.append(card)}sel.onchange=()=>{let wanted=sel.value;sel.value=custom?'custom':'legacy';try{readSpecial(k);if(wanted==='custom'){if((f.Grid[3]||[]).length){note('第四層仍有舊資料；請先在舊版相容清空第四層');return}f.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}))}else f.layerRules=null;specialForm()}catch(e){note(e.message)}}}else if(k==='loss00'||k==='win99'){let box=el('div',null,'panel');field(box,'倍率序列（逗號分隔）','sequence',(f[k==='loss00'?'LossSequence':'WinSequence']||['1','1','1']).join(','),'text');p.append(box)}else if(k==='dual27'){let box=el('div',null,'panel');field(box,'勝進倍率（逗號分隔）','dualWin',f.DualWin.join(','),'text');field(box,'負追倍率（逗號分隔）','dualLoss',f.DualLoss.join(','),'text');p.append(box)}else if(k==='equal26'){let box=el('div',null,'panel formgrid');field(box,'最低等份','equalMin',f.EqualMin);field(box,'最高等份','equalMax',f.EqualMax);p.append(box)}if(chipFields[k]){let box=el('div',null,'panel formgrid');for(let [key,label] of chipFields[k])field(box,label,'chip'+key,f.Chip[key],['Attack','Retreat'].includes(key)?'text':'number');p.append(box)}if(!['peak01','consensus10','equal26'].includes(k)){let box=el('div',null,'panel');field(box,'週期自動鎖利 %（其餘留在可用金）','autoLock',f.Chip.AutoLock);p.append(box)}$('fundHelp').textContent=k==='layer66'&&f.layerRules?.length?'#66 自訂跳層\n每層最多三關，以 / 分隔總金額；至少啟用兩層。\n期中：累計中獎；連中：連續中獎。期掛：單局未中；輪掛：整個序列均未中。\n中獎回首關；未中進下一關，末關未中回首關。跳層從新層首關開始。\n和退與觀望不計數；原有停止條件仍有效。':call('help',{Kind:k}).replace('負追末關掛暫停','負追末關掛回勝進首關，開新輪並保留累計輸贏')}
+function readSpecial(kind){let f=draft.Funds;if(kind==='snow29'){f.SnowRounds=readNum('snowRounds');f.SnowMultiple=readNum('snowMultiple');validateSnow(f);return}if(kind==='layer66'){let custom=$('layerMode').value==='custom';let grid=[];for(let i=0;i<4;i++){let x=$('layerSeq'+i);if(!x){grid.push((f.Grid?.[i]||[]).join(','));continue}grid.push(x.value.trim().replaceAll('/',','))}f.Grid=call('parseGrid',{Sequence:grid.join(';')});f.layerRules=custom?Array.from({length:3},(_,i)=>Object.fromEntries(['winMode','winCount','winTarget','lossMode','lossCount','lossTarget'].map(k=>[k,readNum(k+i)]))):null}if(kind==='loss00'||kind==='win99'){let x=seqList($('sequence').value);f.Sequence=x;f[kind==='loss00'?'LossSequence':'WinSequence']=x}if(kind==='dual27'){f.DualWin=seqList($('dualWin').value);f.DualLoss=seqList($('dualLoss').value)}if(kind==='equal26'){f.EqualMin=readNum('equalMin');f.EqualMax=readNum('equalMax')}for(let [k] of chipFields[kind]||[]){f.Chip[k]=['Attack','Retreat'].includes(k)?$('chip'+k).value:readNum('chip'+k)}if($('autoLock'))f.Chip.AutoLock=readNum('autoLock')}
+function specialForm(){let f=draft.Funds,k=f.Kind,p=$('special');p.replaceChildren();if(k==='snow29'){
+    const box=el('div',null,'panel formgrid'),rounds=field(box,'關數（1～50）','snowRounds',f.SnowRounds);
+    rounds.min=1;rounds.max=50;rounds.step=1;rounds.inputMode='numeric';
+    selectLabel(box,'未中倍率','snowMultiple',[[2,'2 倍'],[3,'3 倍'],[4,'4 倍']],f.SnowMultiple);
+    const preview=el('p','');preview.id='snowPreview';preview.setAttribute('role','status');
+    p.append(box,preview);
+    $('fundHelp').textContent='#29 操作金滾雪球（勝進）\n中獎重新計算起注；未中沿用本輪起注進下一關；和退／觀望不進關；末關未中停止。\n依操作金及上下限判斷可用關數。停利、停損及共用回撤優先。主注僅莊閒。';
+    return;
+  }if(k==='layer66'){let custom=!!f.layerRules?.length,wrapper=el('div',null,'panel');let sel=selectLabel(wrapper,'#66 分層配注','layerMode',[['custom','自訂跳層（3層）'],['legacy','舊版相容（4層）']],custom?'custom':'legacy');p.append(wrapper);for(let i=0;i<(custom?3:4);i++){let card=el('article',null,'panel layer');card.append(el('h2','第 '+(i+1)+' 層'));let seq=field(card,'金額序列','layerSeq'+i,(f.Grid?.[i]||[]).join('/'),'text');seq.parentElement.className='seq';if(custom){let r=f.layerRules[i];for(let [key,title,opts] of [['loss','掛牌條件',[[0,'輪掛'],[1,'期掛']]],['win','中獎條件',[[0,'期中'],[1,'連中']]]]){let row=el('div',null,'line'),mode=el('select'),count=el('input'),target=el('select');mode.id=key+'Mode'+i;count.id=key+'Count'+i;target.id=key+'Target'+i;select(mode,opts,r[key+'Mode']);count.type='number';count.value=r[key+'Count'];count.setAttribute('aria-label',title+'次數');select(target,[[0,'不跳'],[1,'跳第一層'],[2,'跳第二層'],[3,'跳第三層']],r[key+'Target']);row.append(el('span',title),mode,count,target);card.append(row)}}p.append(card)}sel.onchange=()=>{let wanted=sel.value;sel.value=custom?'custom':'legacy';try{readSpecial(k);if(wanted==='custom'){if((f.Grid[3]||[]).length){note('第四層仍有舊資料；請先在舊版相容清空第四層');return}f.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}))}else f.layerRules=null;specialForm()}catch(e){note(e.message)}}}else if(k==='loss00'||k==='win99'){let box=el('div',null,'panel');field(box,'倍率序列（逗號分隔）','sequence',(f[k==='loss00'?'LossSequence':'WinSequence']||['1','1','1']).join(','),'text');p.append(box)}else if(k==='dual27'){let box=el('div',null,'panel');field(box,'勝進倍率（逗號分隔）','dualWin',f.DualWin.join(','),'text');field(box,'負追倍率（逗號分隔）','dualLoss',f.DualLoss.join(','),'text');p.append(box)}else if(k==='equal26'){let box=el('div',null,'panel formgrid');field(box,'最低等份','equalMin',f.EqualMin);field(box,'最高等份','equalMax',f.EqualMax);p.append(box)}if(chipFields[k]){let box=el('div',null,'panel formgrid');for(let [key,label] of chipFields[k])field(box,label,'chip'+key,f.Chip[key],['Attack','Retreat'].includes(key)?'text':'number');p.append(box)}if(!['peak01','consensus10','equal26'].includes(k)){let box=el('div',null,'panel');field(box,'週期自動鎖利 %（其餘留在可用金）','autoLock',f.Chip.AutoLock);p.append(box)}$('fundHelp').textContent=k==='layer66'&&f.layerRules?.length?'#66 自訂跳層\n每層最多三關，以 / 分隔總金額；至少啟用兩層。\n期中：累計中獎；連中：連續中獎。期掛：單局未中；輪掛：整個序列均未中。\n中獎回首關；未中進下一關，末關未中回首關。跳層從新層首關開始。\n和退與觀望不計數；原有停止條件仍有效。':call('help',{Kind:k}).replace('負追末關掛暫停','負追末關掛回勝進首關，開新輪並保留累計輸贏')}
 let fundValidationTimer;
 function showFundValidation() {
   clearTimeout(fundValidationTimer);
@@ -1526,7 +1618,7 @@ function showFundValidation() {
   const sequenceIds = kind === 'dual27' ? ['dualWin','dualLoss'] :
     ['loss00','win99'].includes(kind) ? ['sequence'] : [];
   const specialIds = [...$('special').querySelectorAll('input,select')].map(input => input.id);
-  const fields = ['fCapital','fFlat','fMin','fMax','fStopPct','fTargetPct','fplanned'];
+  const fields = ['fCapital','fFlat','fMin','fMax','fStopPct','fTargetPct','fplanned','fDrawPct'];
   try {
     draft = clone(template);
     for (const input of panel.querySelectorAll('input[type=number]')) {
@@ -1556,12 +1648,14 @@ function showFundValidation() {
           issue([id], '倍率請用逗號分隔，每一關都需填入正數。', true);
       }
       if (!blocked && automatic) {
-        const related = ['fCapital','fFlat','fMin',lossMultiplierField[kind]].filter(Boolean);
+        const related = ['fCapital','fFlat','fMin','fMax',...(kind==='snow29'?['snowRounds','snowMultiple']:[lossMultiplierField[kind]])].filter(Boolean);
         if (!opening) {
           issue(related, '無法計算基本注額，請檢查操作金與倍率格式。', true);
         } else if (opening.base < f.Min || opening.first < f.Min) {
           const amount = Math.min(opening.base,opening.first);
           issue(related, '起注 '+formatUnits.format(amount)+' 低於最低限紅 '+formatUnits.format(f.Min)+'。請調整標示欄位。', true);
+        } else if (kind==='snow29'&&!opening.valid) {
+          issue(related,'起注或末關超出投注金額限制。',true);
         } else if (opening.base > f.Max || opening.first > f.Max) {
           issue(['fCapital','fFlat','fMax',lossMultiplierField[kind]].filter(Boolean),
             '起注超過最高限紅，請調整標示欄位。', true);
@@ -1570,6 +1664,7 @@ function showFundValidation() {
       if (!blocked) {
         readSpecial(kind);
         validate(draft);
+        if(kind!=='snow29'){
         const probe = clone(draft);
         probe.Funds.Direction ||= 66;
         const first = call('home',{Sequence:'',Settings:probe});
@@ -1584,6 +1679,7 @@ function showFundValidation() {
             issue([...associated,'fFlat',...sequenceIds,...specialIds.filter(id => /layerSeq1|RoundBudget|equalMin|chipAttack/.test(id))],
               '首注無法配注（'+reason+'）。請調整標示欄位。',true);
           }
+        }
         }
         const seq = kind === 'dual27' ? f.DualLoss : kind === 'loss00' ? f.LossSequence : [];
         let spent = 0, fundsWarning = false, stopWarning = false;
@@ -1616,7 +1712,7 @@ function showFundValidation() {
     }
   } catch (error) {
     const message = String(error.message);
-    const affected = /固定注額/.test(message) ? ['fFlat','fMin','fMax','fStopPct'] :
+    const affected = kind==='snow29'?['fCapital','fFlat','fMin','fMax','fStopPct','snowRounds','snowMultiple']: /固定注額/.test(message) ? ['fFlat','fMin','fMax','fStopPct'] :
       /限額|操作金|停損|停利/.test(message) ? fields.slice(0,-1) :
       /倍率|序列/.test(message) && sequenceIds.length ? sequenceIds : specialIds;
     issue(affected,message,true);
@@ -1643,6 +1739,7 @@ function showFundValidation() {
   $('applyFund').disabled = blocked;
   return !blocked;
 }
+$('fund').addEventListener('change',()=>{if(!$('fund').hidden)showFundValidation()});
 $('fund').addEventListener('input', () => {
   if($('kind').value==='twin')return;
   updateAutomaticBase(draft.Funds.Kind);
@@ -1650,7 +1747,7 @@ $('fund').addEventListener('input', () => {
   fundValidationTimer = setTimeout(showFundValidation,120);
 });
 
-$('kind').onchange=()=>{try{let next=$('kind').value;if(!$('commonFields').hidden){readCommon();readSpecial(prevKind);}draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{draft.Funds=clone(defaultSettings().Funds);fundForm();saveDraft('fund')};
+$('kind').onchange=()=>{try{let next=$('kind').value;if(!$('commonFields').hidden){readCommon();readSpecial(prevKind);}draft.Funds.Kind=next;if(next==='snow29'&&draft.Funds.Direction===84)draft.Funds.Direction=0;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{draft.Funds=clone(defaultSettings().Funds);fundForm();saveDraft('fund')};
 let roadImage, roadBox, roadStart, roadRows = [], roadRequest = 0;
 const roadCanvas = $('roadPhoto'), roadContext = roadCanvas.getContext('2d', {willReadFrequently: true});
 
