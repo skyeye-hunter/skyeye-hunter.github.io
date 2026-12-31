@@ -202,7 +202,7 @@ function defaultSettings(){
   s.SideMode='profit';initPlays(s);
   return s;
 }
-let state={Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
+let state={Twin:true,TwinOnly:true,Sequence:'',Settings:defaultSettings(),Theme:'dark',Combo:factoryCombo},draft,category='大路',catalog,edit=null;
 function normalize(s){initPlays(s);s.Keys=jointKeys(s.Keys);
   s.SideRules=migrateSides(s.SideRules);
   if(!['profit','observe'].includes(s.SideMode))s.SideMode='profit';
@@ -233,7 +233,7 @@ try {
     const saved=JSON.parse(raw);
     const validRoad=typeof saved.Sequence==='string' && /^[BPT]{0,400}$/.test(saved.Sequence);
     if(validRoad) {
-      state={...state,...saved,Settings:state.Settings};
+      state={...state,Twin:false,TwinOnly:false,...saved,Settings:state.Settings};
       state.LegacyShoe=!!state.Sequence&&(saved.LegacyShoe===true||!saved.Settings?.SideRules);
     }
     else note('舊牌路無法讀取');
@@ -255,14 +255,15 @@ try {
 state.SideVersion=152;
 if(state.ShoeOwner&&state.ShoeOwner!==scope){
  state.Sequence='';state.Pairs=[];state.SixKnown=[];state.Points=[];
- for(const k of ['ShoeID','Pre152','Pre144','Pre143','BeforePlays','LegacyShoe','TwinRisk','Twin'])delete state[k];
+ for(const k of ['ShoeID','Pre152','Pre144','Pre143','BeforePlays','LegacyShoe','TwinRisk','Twin','TwinOnly'])delete state[k];
+ state.Twin=state.TwinOnly=true;
 }
 state.ShoeOwner=scope;
 state.ShoeID ||= crypto.randomUUID();
 state.TwinRisk={...SkyTwin.defaults,...state.TwinRisk};
 
 normalize(state.Settings);
-try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局。')}}}catch(e){note('舊網頁資料未移轉')}
+try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Twin=state.TwinOnly=false;state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局。')}}}catch(e){note('舊網頁資料未移轉')}
 state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
   const point = Array.isArray(state.Points) ? state.Points[i] : null;
   return Number.isInteger(point) && point >= 0 && point <= 9 ? point : null;
@@ -996,6 +997,43 @@ async function replayHistory(){
 $('twHistory').ontoggle=()=>{if($('twHistory').open)replayHistory();else job++};
 $('twRun').onclick=()=>{historyCache.clear();replayHistory()};
 
+const twinName='分形孿生-獨立風險控制';
+const dormantOptions=()=>Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,false]));
+const twinUnits=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
+function showTwinHome(seq){
+  const f=SkyTwin.classify(seq),sim=SkyTwin.simulate(seq,state.TwinRisk);
+  $('status').textContent=seq.length+'局 ｜ 分形孿生・模擬';
+  $('direction').textContent='模擬';$('direction').className='direction wait';
+  $('stake').textContent='0';
+  $('actualDirection').textContent=sim.stop||'不參與正式配注';
+  $('treasureContext').textContent=[...new Set([f.kind,f.grade])].join(' ・ ');
+  $('signals').replaceChildren();
+  $('wallet').textContent=twinUnits.format(sim.line.at(-1));
+  $('pnl').textContent=(sim.net>0?'+':'')+twinUnits.format(sim.net);
+  $('pnl').className=sim.net>0?'pos':sim.net<0?'neg':'';
+  $('fundname').textContent=twinName;
+  $('fundstats').textContent=$('twNet').textContent;
+  const history=[],ledger=[];
+  for(let i=0;i<seq.length;i++){
+    const delta=Math.round((sim.line[i+1]-sim.line[i])*100)/100;
+    const tag=String(i+1).padStart(3,'0')+' '+(state.Points[i]===6&&seq[i]==='B'?'幸運6':name(seq.charCodeAt(i)))+' '+pairText(state.Pairs[i]);
+    history.push(tag);
+    ledger.push(tag+' ｜ '+(delta>0?'+':'')+delta+' ｜ '+twinUnits.format(sim.line[i+1]));
+  }
+  const count=sim.rows.get('分形孿生');
+  $('stats').textContent='模擬訊號 ｜ 中／掛／和 '+statText(count);
+  setRows('history',history.reverse());setRows('ledger',ledger.reverse());
+}
+function drawRoads(r){
+    for(let i=0;i<5;i++){
+      const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
+      const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
+      const cells=r.roads[i]||[], svg=svgRoad(cells,i,cols);
+      svg.style.width=(Math.max(cols,...cells.map(c=>c.C+1))*height/6)+'px';
+      board.replaceChildren(svg);
+      board.scrollLeft=board.scrollWidth;
+    }
+}
 async function home(resizing=false){
   if(!resizing){job++;$('twHistory').open=false;renderTwin()}
   const generation=++quoteGeneration;
@@ -1006,6 +1044,13 @@ async function home(resizing=false){
   $('treasureDirection').hidden=$('treasureQuote').hidden=true;
   $('treasureContext').textContent='';$('playNotes').hidden=true;
   try {
+    $('wallet').previousElementSibling.textContent=state.TwinOnly?'模擬餘額':'可用餘額';
+    $('pnl').previousElementSibling.textContent=state.TwinOnly?'模擬損益':'當前輸贏';
+    if(state.TwinOnly){
+      drawRoads(call('home',{Sequence:seq,Settings:settings}));
+      showTwinHome(seq);
+      return;
+    }
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
     const r=call('home',{Sequence:seq,Settings:settings});
@@ -1036,14 +1081,7 @@ async function home(resizing=false){
     renderRoundAmount(quote,amounts,settings.Funds.Direction);
     const pairRecent=state.Pairs.slice(-16);
     $('treasureContext').textContent=pairRecent.some(value=>value>0)?pairRank(pairRecent):'';
-    for(let i=0;i<5;i++){
-      const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
-      const cols=Math.max(8,Math.floor(board.clientWidth/(height/6)));
-      const cells=r.roads[i]||[], svg=svgRoad(cells,i,cols);
-      svg.style.width=(Math.max(cols,...cells.map(c=>c.C+1))*height/6)+'px';
-      board.replaceChildren(svg);
-      board.scrollLeft=board.scrollWidth;
-    }
+    drawRoads(r);
     const notices=(plays?.byRound.at(-1)||[]).filter(n=>n.target!=='S'||allowLuckySix(quote));
     const graphic=current.votes.find(v=>v.key==='graphics');
     const rows=signalDetails(current.votes,r.decision,notices);
@@ -1108,7 +1146,7 @@ function draftSnapshot(id) {
   const {Keys,Rules,Plays,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo}=draft;
   const editor=edit && !$('customEditor').hidden;
   if(editor&&!edit.Play)readEditor();
-  return {settings:{Keys,Rules,Plays,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo},
+  return {twin:$('twEnable').checked,settings:{Keys,Rules,Plays,Custom,Mode,Retry,PatternOptions,SideRules,SideMode,_combo},
     ...(editor?{edit,fields:fieldValues($('customEditor'))}:{})};
 }
 
@@ -1135,8 +1173,9 @@ function page(id) {
   if(id==='home'){home();scrollTo(0,0);return;}
   draft=clone(state.Settings);
   normalize(draft);
+  if(id==='strategy'&&state.TwinOnly)draft.PatternOptions=dormantOptions();
   const render=()=>{
-    if(id==='fund'){fundForm();return;}
+    if(id==='fund'){fundForm();if(state.TwinOnly)$('kind').value='twin';fundMode();return;}
     $('strategyHelp').open=false;
     $('graphicSettings').open=false;
     normalize(draft);
@@ -1162,14 +1201,14 @@ function page(id) {
         draft.Funds=saved.funds;
         restoreFundPercents(draft.Funds);
         fundForm();
-        restoreFieldValues($('fund'),saved.fields);
+        restoreFieldValues($('fund'),saved.fields);fundMode();
         for(const key of Object.keys(factoryFundPercents)){
           const input=$('f'+key);
           if(!validCommonInteger(input))input.value=draft.Funds[key];
         }
         showFundValidation();
       }else{
-        Object.assign(draft,saved.settings);
+        Object.assign(draft,saved.settings);if(saved.twin!=null)$('twEnable').checked=saved.twin;
         render();
         if(saved.edit){
           edit=saved.edit;
@@ -1190,13 +1229,27 @@ function page(id) {
 
 function applySettings(id,combo=state.Combo) {
   const previous=state.Settings, previousCombo=state.Combo;
-  const oldTwin=state.Twin,oldRisk=state.TwinRisk;
-  if(id==='strategy')state.Twin=$('twEnable').checked;
-  if(id==='fund')state.TwinRisk=getRisk();
+  const oldTwin=state.Twin,oldRisk=state.TwinRisk,oldOnly=state.TwinOnly;
+  if(id==='strategy'){
+    state.Twin=$('twEnable').checked;
+    state.TwinOnly=state.Twin&&!Object.values(draft.PatternOptions).some(Boolean);
+    // Keep conventional selections in reserve while using the independent simulator.
+    if(state.TwinOnly)draft.PatternOptions=clone(previous.PatternOptions);
+  }
+  if(id==='fund'){
+    const only=$('kind').value==='twin';
+    if(only){
+      state.TwinRisk=getRisk();
+      state.Twin=true;
+      draft.Funds=previous.Funds;
+    }else if(oldOnly)state.Twin=false;
+    else if(oldTwin)state.TwinRisk=getRisk();
+    state.TwinOnly=only;
+  }
   state.Settings=draft;
   state.Combo=combo;
   if(!save()){
-    state.Twin=oldTwin;state.TwinRisk=oldRisk;state.Settings=previous;
+    state.TwinOnly=oldOnly;state.Twin=oldTwin;state.TwinRisk=oldRisk;state.Settings=previous;
     state.Combo=previousCombo;
     return;
   }
@@ -1211,7 +1264,7 @@ for(const id of ['strategy','fund']){
 }
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key,id])=>[key,$(id).checked]));draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 $('strategyDefaults').onclick=()=>{
-  const initial=defaultSettings();
+  const initial=defaultSettings();initial.PatternOptions=dormantOptions();$('twEnable').checked=true;
   for(const p of initial.Plays)if(!draft.Plays.some(x=>x.ID===p.ID))draft.Plays.push(p);
   Object.assign(draft,{PatternOptions:initial.PatternOptions,Keys:initial.Keys,Mode:initial.Mode,Retry:initial.Retry,SideRules:initial.SideRules,SideMode:initial.SideMode,_combo:factoryCombo});
   showPatternOptions(draft);drawSideGrid();$('mode').value=initial.Mode;$('retry').value='0';retryUI();refreshCatalog();saveDraft('strategy');
@@ -1431,10 +1484,16 @@ function updateAutomaticBase(kind){
   return quote;
 }
 
+function fundMode(){
+  const only=$('kind').value==='twin';
+  for(const el of [$('fundDirection').closest('label'),$('commonFields'),$('special'),$('fundHelp').closest('details'),$('fundSnapshot').parentElement])el.hidden=only;
+  $('twFields').closest('details').hidden=!only&&(!state.Twin||state.TwinOnly);
+  if(only){$('fundValidation').hidden=true;$('applyFund').disabled=false}
+}
 function fundForm(){
   const f=draft.Funds;
   prevKind=f.Kind;
-  select('kind',meta.menu.map(m=>[m.Kind,m.Name]),f.Kind);
+  select('kind',[['twin',twinName],...meta.menu.map(m=>[m.Kind,m.Name])],f.Kind);fundMode();
   $('fundDirection').value=f.Direction;
   const g=$('commonFields'), automatic=automaticBaseKind(f.Kind);
   g.replaceChildren();
@@ -1499,7 +1558,7 @@ function specialForm(){let f=draft.Funds,k=f.Kind,p=$('special');p.replaceChildr
 let fundValidationTimer;
 function showFundValidation() {
   clearTimeout(fundValidationTimer);
-  if ($('fund').hidden) return true;
+  if ($('fund').hidden||$('kind').value==='twin') return true;
   const panel = $('fund');
   for (const label of panel.querySelectorAll('.fund-field-warning')) {
     label.classList.remove('fund-field-warning');
@@ -1640,12 +1699,13 @@ function showFundValidation() {
   return !blocked;
 }
 $('fund').addEventListener('input', () => {
+  if($('kind').value==='twin')return;
   updateAutomaticBase(draft.Funds.Kind);
   clearTimeout(fundValidationTimer);
   fundValidationTimer = setTimeout(showFundValidation,120);
 });
 
-$('kind').onchange=()=>{try{let next=$('kind').value;readCommon();readSpecial(prevKind);draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{riskInputs(SkyTwin.defaults);draft.Funds=defaultSettings().Funds;fundForm()};
+$('kind').onchange=()=>{try{let next=$('kind').value;if(next==='twin'){fundMode();return}if(!$('commonFields').hidden){readCommon();readSpecial(prevKind);}draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{if($('kind').value==='twin'){applySettings('fund');return}readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{riskInputs(SkyTwin.defaults);$('kind').value='twin';fundMode()};
 let roadImage, roadBox, roadStart, roadRows = [], roadRequest = 0;
 const roadCanvas = $('roadPhoto'), roadContext = roadCanvas.getContext('2d', {willReadFrequently: true});
 
@@ -1859,7 +1919,7 @@ factoryReset.addEventListener('click',event=>{
   settings.Custom=state.Settings.Custom;
   validate(settings);
   state.Settings=settings;
-  state.Theme='dark';state.Twin=false;state.TwinRisk={...SkyTwin.defaults};
+  state.Theme='dark';state.Twin=state.TwinOnly=true;state.TwinRisk={...SkyTwin.defaults};
   state.Combo=factoryCombo;
   draft=null;
   document.body.classList.remove('light');
