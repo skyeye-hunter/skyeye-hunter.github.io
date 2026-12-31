@@ -22,10 +22,11 @@ const SkyEyeSnapshot=(()=>{
     if(options.length || $('patternGraphics')){
       sections.push(['已選策略', options.length?[options.join('、')]:['未勾選']]);
     }
-    sections.push(['圖形判斷設定', ['組合｜'+combo,...fieldRows($('mode').closest('.formgrid'))]]);
-    if(draft.SideRules)sections.push(['三寶＋幸運6',[
+    if($('patternGraphics').checked)sections.push(['圖形判斷設定', ['組合｜'+combo,...fieldRows($('mode').closest('.formgrid'))]]);
+    if($('patternTreasures').checked&&draft.SideRules)sections.push(['三寶＋幸運6',[
       draft.SideMode==='profit'?'剩餘獲利金｜和 5%・對各 2.5%・幸運6 3%（1:12）':'只統計與提示',
       ...draft.SideRules.map((a,i)=>['和局','對子',draft.SideMode==='profit'?'幸運6':'幸運6（僅提示）'][i]+'｜'+(a.join('、')||'未勾選'))]]);
+    if(!$('patternGraphics').checked)return sections;
     const selected=new Set(draft.Keys);
     const byCategory=new Map();
     for(const {rule} of catalog.cards){

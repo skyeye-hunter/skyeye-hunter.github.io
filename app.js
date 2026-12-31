@@ -163,7 +163,7 @@ function playCatalog(){
   }
 }
 
-const call=(op,extra={})=>{if(extra.Settings)extra.Settings=nativeSettings(extra.Settings,op);let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='精選三項';
+const call=(op,extra={})=>{if(extra.Settings)extra.Settings=nativeSettings(extra.Settings,op);let r=JSON.parse(window.skyeyeCall(JSON.stringify({Op:op,...extra})));if(r.error)throw Error(r.error);return r.data};const meta=call('init'), KEY='skyeye.native.v011', factoryCombo='分形孿生';
 const lossMultiplierField={loss00:'sequence',dual27:'dualLoss'};
 const factoryFundPercents={TargetPct:50,StopPct:100};
 const multiplierPrecision=24;
@@ -174,6 +174,8 @@ function migrateSides(rules){
   if(!Array.isArray(rules)||rules.length!==3||!rules.every(Array.isArray))return newSides();
   return rules.map(items=>[...new Set(items.map(n=>n==='對角雙點'||n==='斜線'?'斜向連線・跟龍':n==='長龍'||n==='直向連線'?'直向連線・跟龍':n).filter(n=>sideNames.includes(n)))]);
 }
+function dormantOptions(){return Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,false]))}
+function conventionalOptions(){return Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,!['first','formation'].includes(key)]))}
 function defaultSettings(){
   const s=clone(meta.settings);
   s.Mode='observe';
@@ -196,7 +198,7 @@ function defaultSettings(){
     DualLoss:dualLoss
   });
   s.Funds.Chip.AutoLock=0;
-  s.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,!['first','formation'].includes(key)]));
+  s.PatternOptions=dormantOptions();
   s.Keys=jointKeys(['小路/小路/DLU','曱甴路/曱甴路/D09','曱甴路/曱甴路/DLR']);
   s.SideRules=newSides();
   s.SideMode='profit';initPlays(s);
@@ -255,15 +257,23 @@ try {
 state.SideVersion=152;
 if(state.ShoeOwner&&state.ShoeOwner!==scope){
  state.Sequence='';state.Pairs=[];state.SixKnown=[];state.Points=[];
- for(const k of ['ShoeID','Pre152','Pre144','Pre143','BeforePlays','LegacyShoe','TwinRisk','Twin','TwinOnly'])delete state[k];
+ for(const k of ['ShoeID','Pre152','Pre144','Pre143','BeforePlays','LegacyShoe','TwinRisk','Twin','TwinOnly','PriorOptions'])delete state[k];
  state.Twin=state.TwinOnly=true;
 }
 state.ShoeOwner=scope;
 state.ShoeID ||= crypto.randomUUID();
 state.TwinRisk={...SkyTwin.defaults,...state.TwinRisk};
+// V154 held the old strategy selection in the active options even during simulation.
+const migrateTwin=state.TwinOnly&&Object.values(state.Settings.PatternOptions||{}).some(Boolean);
+if(state.TwinOnly){
+  if(migrateTwin)state.PriorOptions=clone(state.Settings.PatternOptions);
+  state.Settings.PatternOptions=dormantOptions();
+  state.Twin=true;
+  state.Combo=factoryCombo;
+}
 
 normalize(state.Settings);
-try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Twin=state.TwinOnly=false;state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局。')}}}catch(e){note('舊網頁資料未移轉')}
+try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Twin=state.TwinOnly=false;state.Settings.PatternOptions=conventionalOptions();state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局。')}}}catch(e){note('舊網頁資料未移轉')}
 state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
   const point = Array.isArray(state.Points) ? state.Points[i] : null;
   return Number.isInteger(point) && point >= 0 && point <= 9 ? point : null;
@@ -449,7 +459,7 @@ function drawSideGrid(){
       buttons[k].setAttribute('aria-pressed',String(sideTab===k));
       $('sideCount'+k).textContent=draft.SideRules[k].length+'/'+sideNames.length;
       for(const box of group.querySelectorAll('input')){
-        box.checked=draft.SideRules[k].includes(box.value);
+        box.checked=$('patternTreasures').checked&&draft.SideRules[k].includes(box.value);
         box.closest('.rule').classList.toggle('selected',box.checked);
       }
     });
@@ -487,7 +497,7 @@ function drawSideGrid(){
   $('sideNone').onclick=()=>chooseSide(true,false);
   $('sideCatAll').onclick=()=>chooseSide(false,true);
   $('sideCatNone').onclick=()=>chooseSide(false,false);
-  $('patternTreasures').onchange=refresh;
+  $('patternTreasures').onchange=()=>{updatePatternView();refresh()};
   const describeMode=()=>{
     $('replayAlert').hidden=!state.Sequence.length||draft.SideMode===state.Settings.SideMode;
     $('modeHelp').open=false;
@@ -891,11 +901,20 @@ function getRisk(){
     if(!Number.isInteger(r[k])||!input.validity.valid)throw Error('請檢查分形孿生的'+riskFields[k]);
   }return r;
 }
+function twinView(seq,f,sim){
+  const pick=sim.stop?'':f.pick;
+  const label=pick==='B'?'莊':pick==='P'?'閒':'觀望';
+  const reason=sim.stop||(f.grade==='待觀察'?'非和局 '+seq.replaceAll('T','').length+'/13':f.grade==='混沌'?'混沌，強弱未明':f.kind+' ・ '+f.grade);
+  return {pick,label,reason};
+}
 function renderTwin(){
+  $('twInline').hidden=!state.Twin||state.TwinOnly;
   const box=$('twLive');box.hidden=!state.Twin;
   if(box.hidden)return;
   const f=SkyTwin.classify(state.Sequence),r=SkyTwin.simulate(state.Sequence,state.TwinRisk);
-  $('twCaption').textContent='分形孿生 ｜ '+[...new Set([f.kind,f.grade])].join(' ・ ');
+  const view=twinView(state.Sequence,f,r);
+  $('twCaption').textContent='分形孿生（模擬）｜'+view.label+' ・ '+view.reason;
+  $('twInline').textContent='分形孿生（模擬） → '+view.label+' ｜ '+view.reason+' ｜ 不計票';
   $('twScore').textContent=f.scores.map((x,i)=>'莊閒連跳'[i]+x.toFixed(1)+'%').join('　');
   $('twTags').textContent=(f.tags.join('、')||'尚無圖形')+' ｜ 近12局和 '+f.ties;
   $('twNet').textContent='模擬損益 '+r.net+' ｜ 最大回撤 '+r.dd.toFixed(2)+'% ｜ 最長連掛 '+r.worst+' ｜ '+(r.stop||'模擬中');
@@ -998,16 +1017,17 @@ $('twHistory').ontoggle=()=>{if($('twHistory').open)replayHistory();else job++};
 $('twRun').onclick=()=>{historyCache.clear();replayHistory()};
 
 const twinName='分形孿生-獨立風險控制';
-const dormantOptions=()=>Object.fromEntries(SkyEyeVotes.strategies.map(([key])=>[key,false]));
+
 const twinUnits=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
 function showTwinHome(seq){
   const f=SkyTwin.classify(seq),sim=SkyTwin.simulate(seq,state.TwinRisk);
-  $('status').textContent=seq.length+'局 ｜ 分形孿生・模擬';
-  $('direction').textContent='模擬';$('direction').className='direction wait';
+  const {pick,label,reason}=twinView(seq,f,sim);
+  $('status').textContent=seq.length+'局 ｜ 分形孿生（模擬）｜'+label;
+  $('direction').textContent=label;$('direction').className='direction '+(pick||'wait');
   $('stake').textContent='0';
-  $('actualDirection').textContent=sim.stop||'不參與正式配注';
-  $('treasureContext').textContent=[...new Set([f.kind,f.grade])].join(' ・ ');
-  $('signals').replaceChildren();
+  $('actualDirection').textContent='模擬訊號，未配注';
+  $('treasureContext').textContent=reason;
+  setSignalRows(pick?[{Side:pick.charCodeAt(0),Source:'分形孿生'}]:[],[]);
   $('wallet').textContent=twinUnits.format(sim.line.at(-1));
   $('pnl').textContent=(sim.net>0?'+':'')+twinUnits.format(sim.net);
   $('pnl').className=sim.net>0?'pos':sim.net<0?'neg':'';
@@ -1115,13 +1135,17 @@ async function home(resizing=false){
 function select(id,opts,value){let x=typeof id==='string'?$(id):id;x.replaceChildren(...opts.map(([v,t])=>{let o=el('option',t);o.value=v;return o}));x.value=String(value??opts[0][0]);return x}
 function updatePatternView() {
   $('graphicSettings').hidden=!$('patternGraphics').checked;
+  $('sideSettings').hidden=!$('patternTreasures').checked;
+  for(const id of ['graphicSettings','sideSettings']){
+    if($(id).hidden)$(id).open=false;
+  }
 }
 function showPatternOptions(settings) {
   const options=patternOptions(settings);
   for (const [key,id] of SkyEyeVotes.strategies) $(id).checked=options[key];
   updatePatternView();
 }
-$('patternGraphics').addEventListener('change',updatePatternView);
+$('patternGraphics').addEventListener('change',()=>{updatePatternView();renderStrategy()});
 let settingsDraftBaseline='';
 
 function draftKey(id) {
@@ -1173,7 +1197,7 @@ function page(id) {
   if(id==='home'){home();scrollTo(0,0);return;}
   draft=clone(state.Settings);
   normalize(draft);
-  if(id==='strategy'&&state.TwinOnly)draft.PatternOptions=dormantOptions();
+
   const render=()=>{
     if(id==='fund'){fundForm();if(state.TwinOnly)$('kind').value='twin';fundMode();return;}
     $('strategyHelp').open=false;
@@ -1233,8 +1257,7 @@ function applySettings(id,combo=state.Combo) {
   if(id==='strategy'){
     state.Twin=$('twEnable').checked;
     state.TwinOnly=state.Twin&&!Object.values(draft.PatternOptions).some(Boolean);
-    // Keep conventional selections in reserve while using the independent simulator.
-    if(state.TwinOnly)draft.PatternOptions=clone(previous.PatternOptions);
+
   }
   if(id==='fund'){
     const only=$('kind').value==='twin';
@@ -1246,14 +1269,24 @@ function applySettings(id,combo=state.Combo) {
     else if(oldTwin)state.TwinRisk=getRisk();
     state.TwinOnly=only;
   }
+  const prior=state.PriorOptions;
+  if(state.TwinOnly){
+    if(!oldOnly&&Object.values(previous.PatternOptions||{}).some(Boolean))state.PriorOptions=clone(previous.PatternOptions);
+    draft.PatternOptions=dormantOptions();
+    combo=factoryCombo;
+  }else{
+    if(oldOnly&&id==='fund')draft.PatternOptions=clone(prior||conventionalOptions());
+    if(combo===factoryCombo)combo='已儲存組合';
+  }
   state.Settings=draft;
   state.Combo=combo;
   if(!save()){
-    state.TwinOnly=oldOnly;state.Twin=oldTwin;state.TwinRisk=oldRisk;state.Settings=previous;
+    state.PriorOptions=prior;state.TwinOnly=oldOnly;state.Twin=oldTwin;state.TwinRisk=oldRisk;state.Settings=previous;
     state.Combo=previousCombo;
     return;
   }
   discardDraft(id);
+  if(oldOnly!==state.TwinOnly)discardDraft(id==='fund'?'strategy':'fund');
   page('home');
 }
 
@@ -1264,7 +1297,7 @@ for(const id of ['strategy','fund']){
 }
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key,id])=>[key,$(id).checked]));draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
 $('strategyDefaults').onclick=()=>{
-  const initial=defaultSettings();initial.PatternOptions=dormantOptions();$('twEnable').checked=true;
+  const initial=defaultSettings();$('twEnable').checked=true;
   for(const p of initial.Plays)if(!draft.Plays.some(x=>x.ID===p.ID))draft.Plays.push(p);
   Object.assign(draft,{PatternOptions:initial.PatternOptions,Keys:initial.Keys,Mode:initial.Mode,Retry:initial.Retry,SideRules:initial.SideRules,SideMode:initial.SideMode,_combo:factoryCombo});
   showPatternOptions(draft);drawSideGrid();$('mode').value=initial.Mode;$('retry').value='0';retryUI();refreshCatalog();saveDraft('strategy');
@@ -1301,7 +1334,7 @@ function mirroredCard(card) {
 }
 function renderStrategy(){draft.Keys=jointKeys(draft.Keys);let a=catalog.cards,keys=new Set(draft.Keys);$('selection').textContent=`已勾選 ${a.filter(x=>keys.has(x.rule.Key)).length}/${a.length} 項`;$('categories').replaceChildren(...meta.categories.map(n=>{let list=a.filter(x=>x.rule.Category===n),b=el('button',n+' '+list.filter(x=>keys.has(x.rule.Key)).length+'/'+list.length,n===category?'active':'');b.onclick=()=>{category=n;renderStrategy()};return b}));const groups=strategyGroups(a.filter(x=>x.rule.Category===category));
 $('cards').replaceChildren(...groups.map(group=>{
-const variants=group.items.map(({rule:r,card:c,stat:s,dragon,second})=>{let box=el('article',null,'rule'+(keys.has(r.Key)?' selected':'')),top=el('div',null,'ruletop'),check=el('input');check.type='checkbox';check.checked=keys.has(r.Key);check.setAttribute('aria-label',r.Name);check.onchange=()=>{draft.Keys=check.checked?[...new Set([...draft.Keys,r.Key])]:draft.Keys.filter(k=>!(dragon||[r.Key]).includes(k));renderStrategy()};top.append(check,el('strong',r.Name),el('small',`中 ${s.W}｜掛 ${s.L}｜和 ${s.T}`));const pictures=el('div',null,'strategy-pictures');
+const variants=group.items.map(({rule:r,card:c,stat:s,dragon,second})=>{let box=el('article',null,'rule'+(keys.has(r.Key)?' selected':'')),top=el('div',null,'ruletop'),check=el('input');check.type='checkbox';check.checked=$('patternGraphics').checked&&keys.has(r.Key);check.setAttribute('aria-label',r.Name);check.onchange=()=>{draft.Keys=check.checked?[...new Set([...draft.Keys,r.Key])]:draft.Keys.filter(k=>!(dragon||[r.Key]).includes(k));renderStrategy()};top.append(check,el('strong',r.Name),el('small',`中 ${s.W}｜掛 ${s.L}｜和 ${s.T}`));const pictures=el('div',null,'strategy-pictures');
 const play=draft.Plays.find(x=>playKey(x)===r.Key);
 if(play){
  if(play.Kind==='chain'&&/^[BP]+$/.test(play.Pattern)){
@@ -1918,15 +1951,20 @@ factoryReset.addEventListener('click',event=>{
   for(const p of state.Settings.Plays)if(!settings.Plays.some(x=>x.ID===p.ID))settings.Plays.push(p);
   settings.Custom=state.Settings.Custom;
   validate(settings);
-  state.Settings=settings;
-  state.Theme='dark';state.Twin=state.TwinOnly=true;state.TwinRisk={...SkyTwin.defaults};
-  state.Combo=factoryCombo;
+  const previous=state;
+  state={...state,Settings:settings,Theme:'dark',Twin:true,TwinOnly:true,TwinRisk:{...SkyTwin.defaults},Combo:factoryCombo};
+  delete state.PriorOptions;
+  if(!save()){state=previous;return}
+  $('twEnable').checked=true;
+  showPatternOptions(settings);
+  for(const x of document.querySelectorAll('#sideGrid input:checked,#cards input:checked'))x.checked=false;
+  discardDraft('fund');discardDraft('strategy');
   draft=null;
   document.body.classList.remove('light');
-  const saved=save();
   page('home');
-  if(saved){discardDraft('fund');discardDraft('strategy');note('已恢復原廠設定');}
+  note('已恢復原廠設定，僅啟用分形孿生（模擬）');
 });
+if(migrateTwin)save();
 factoryReset.hidden=false;
 document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;fitResultButtonLabels();home();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home(true)},120)});
 })().catch(e=>{document.getElementById('loading').textContent=e.message;console.error(e)});
