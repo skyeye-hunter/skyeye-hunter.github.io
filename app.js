@@ -852,7 +852,7 @@ const formatUnits = new Intl.NumberFormat('zh-TW', {maximumFractionDigits:0});
 const deltaText = cents => (cents > 0 ? '+' : '') + formatUnits.format(Math.sign(cents)*Math.round(Math.abs(cents)/100));
 
 function settledRows(rows,sideSettlements) {
-  const history=[], ledger=[];
+  const history=[], ledger=[],twinRecords=state.Twin?SkyTwin.analyze(state.Sequence,true).records:[];
   for (const row of rows || []) {
     const round=String(row.N).padStart(3,'0');
     const pair=pairText(state.Pairs[row.N-1]);
@@ -867,7 +867,9 @@ function settledRows(rows,sideSettlements) {
     }
     const sideDetails=breakdown.length?'｜'+breakdown.join('｜'):'';
     const sideResults=bets.map(b=>b.label+(b.delta===null?'未結算':b.delta>0?'中':'掛'));
-    history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}${sideResults.length?'｜'+sideResults.join('、'):''}`);
+    const twin=twinRecords[row.N-1];
+    const twinText=twin?'｜分形訊號 '+twinRecordText(twin):'';
+    history.push(`${round}局 ${side} → ${outcome}｜${row.Label}${pair?'｜'+pair:''}${sideResults.length?'｜'+sideResults.join('、'):''}${twinText}`);
     ledger.push(`${round} ${side}→${outcome}｜${details}${sideDetails}${pair?'｜'+pair:''}`);
   }
   return {history:history.reverse(),ledger:ledger.reverse()};
@@ -999,6 +1001,7 @@ async function evaluateShoe(shoe,settings,token){
     for(const [n,[W,L]] of Object.entries(group))put('b/'+k+n,sideLabels[k]+' · '+n,{W,L,T:0});
   });
   const sim=SkyTwin.analyze(seq);
+  put('s/twin','分形孿生',sim.rows.get('分形孿生')||{W:0,L:0,T:0,N:0});
   for(const n of ['分形孿生','金牌','銀牌','銅牌','待觀察',...SkyTwin.types,...['莊','閒'].flatMap(x=>['連','跳'].flatMap(y=>[x+'＋'+y,y+'＋'+x]))])
     put('t/'+n,n,sim.rows.get(n)||{W:0,L:0,T:0,N:0});
   return {rows,sim};
@@ -1028,13 +1031,14 @@ async function replayHistory(){
     for(const k of historyCache.keys())if(!active.has(k))historyCache.delete(k);
     const now=await evaluateShoe(state,settings,token),sum=new Map();
     if(token!==job)return;
-    let idx=0;
+    let idx=0,maxWin=0,maxLoss=0;
     for(const packed of list){
       if(token!==job)return;
       const key=packed.seq+'|'+packed.data;
       const data=historyCache.get(key)||await evaluateShoe(SkyTwin.unpack(packed),settings,token);
       if(token===job)historyCache.set(key,data);
       if(token!==job)return;
+      maxWin=Math.max(maxWin,data.sim.streak.maxWin);maxLoss=Math.max(maxLoss,data.sim.streak.maxLoss);
       for(const [id,v] of data.rows){
         if(!sum.has(id))sum.set(id,{W:0,L:0,T:0,...(v.N==null?{}:{N:0})});
         const total=sum.get(id);for(const k in total)total[k]+=v[k]||0;
@@ -1044,11 +1048,88 @@ async function replayHistory(){
     }
     if(token!==job)return;
     results(now.rows,sum);
-    msg.textContent='本靴 '+state.Sequence.length+' 局 ｜ 歷史 '+list.length+' / 500 靴。分形命中統計不依賴籌碼設定。';
+    msg.textContent='本靴 '+state.Sequence.length+' 局 ｜ 已封存 '+list.length+' / 500 靴（不含模擬）。分形本靴最長連中／連掛 '+now.sim.streak.maxWin+'/'+now.sim.streak.maxLoss+'；封存歷史 '+maxWin+'/'+maxLoss+'。';
   }catch(e){if(token===job)msg.textContent='回測未完成，'+e.message}
 }
 $('twHistory').ontoggle=()=>{if($('twHistory').open)replayHistory();else job++};
 $('twRun').onclick=()=>{historyCache.clear();replayHistory()};
+
+// Separate source panels; generated samples are never written to archiveKey or state.Sequence.
+const twinOutcome={W:'中',L:'掛',T:'和退',O:'觀望'};
+const twinSide={B:'莊',P:'閒',T:'和'};
+function twinRecordText(row){
+  const pick=twinSide[row.pick]||'觀望',result=twinSide[row.result];
+  return row.grade+'・'+(row.tags.join('、')||row.kind)+'｜'+pick+' → '+result+'｜'+twinOutcome[row.outcome];
+}
+function archivedTwinShoes(){return SkyTwin.read(archiveKey).filter(x=>x.id!==state.ShoeID).slice(-500)}
+function refreshTwinDetail(){
+  const root=$('twDetailRows'),status=$('twDetailStatus'),picker=$('twShoe');
+  try{
+    const list=archivedTwinShoes(),n=SkyTwin.sampleCount(list.length);
+    const options=[['current','本靴（目前輸入）'],...list.slice().reverse().map((x,i)=>['saved:'+x.id,'已封存 '+(list.length-i)+' 靴・'+x.seq.length+' 局']),...Array.from({length:n},(_,i)=>['sample:'+i,'模擬靴 '+String(i+1).padStart(3,'0')+'（非實際開獎）'])];
+    const previous=picker.value;
+    select(picker,options,options.some(([id])=>id===previous)?previous:'current');
+    const value=picker.value;
+    let seq=state.Sequence,source='本靴（目前輸入）';
+    if(value.startsWith('saved:')){
+      const saved=list.find(x=>'saved:'+x.id===value);
+      seq=SkyTwin.unpack(saved).Sequence;source='已封存牌靴（輸入／匯入）';
+    }else if(value.startsWith('sample:')){
+      const i=Number(value.slice(7));seq=SkyTwin.sampleSequence(i);source='隨機模擬靴 '+(i+1)+'（非實際開獎）';
+    }
+    const analysis=SkyTwin.analyze(seq,true),s=analysis.streak;
+    status.textContent=source+'｜'+seq.length+' 局｜中／掛／和 '+statText(analysis.rows.get('分形孿生'))+'｜最長連中 '+s.maxWin+'｜最長連掛 '+s.maxLoss+'｜觀望 '+s.observe+'（和退／觀望不中斷連續計數）';
+    root.replaceChildren(...analysis.records.slice().reverse().map(row=>{
+      const line=el('div',null,'twRow');
+      line.append(el('strong',String(row.round).padStart(3,'0')+' 局｜'+row.grade+'｜'+twinOutcome[row.outcome]),el('span',twinRecordText(row)),el('span','連中 '+row.win+'｜連掛 '+row.loss));
+      return line;
+    }));
+    if(!seq)root.append(el('div','本靴尚無開獎紀錄。'));
+  }catch(e){root.replaceChildren();status.textContent='逐局紀錄無法讀取：'+e.message}
+}
+let sampleJob=0,sampleCache=null;
+async function renderTwinSamples(){
+  const token=++sampleJob,status=$('twSampleStatus'),root=$('twSampleRows');
+  try{
+    const list=archivedTwinShoes(),n=SkyTwin.sampleCount(list.length);
+    const model=SkyTwin.sampleVersion+'｜每靴 '+SkyTwin.sampleRounds+' 局｜獨立隨機莊 46%、閒 44.5%、和 9.5%（非實際牌靴模型）';
+    root.replaceChildren();
+    if(!n){status.textContent='已封存 '+list.length+' 靴，無需補模擬樣本。';return}
+    let data=sampleCache?.n===n?sampleCache:null;
+    if(!data){
+      const rows=new Map();let maxWin=0,maxLoss=0,observed=0;
+      for(let i=0;i<n;i++){
+        if(token!==sampleJob||!$('twSamples').open)return;
+        const sample=SkyTwin.analyze(SkyTwin.sampleSequence(i));
+        maxWin=Math.max(maxWin,sample.streak.maxWin);maxLoss=Math.max(maxLoss,sample.streak.maxLoss);observed+=sample.streak.observe;
+        for(const [name,v] of sample.rows){
+          if(!rows.has(name))rows.set(name,{W:0,L:0,T:0,N:0});
+          const sum=rows.get(name);for(const key in sum)sum[key]+=v[key]||0;
+        }
+        if((i+1)%10===0){status.textContent='隨機模擬樣本（非實際開獎） '+(i+1)+' / '+n+' 靴';await waitFrame()}
+      }
+      if(token!==sampleJob||!$('twSamples').open)return;
+      data=sampleCache={n,rows,maxWin,maxLoss,observed};
+    }
+    status.textContent='已封存 '+list.length+' 靴｜模擬補足 '+n+' 靴／'+n*SkyTwin.sampleRounds+' 局（分開統計）｜'+model+'｜模擬最長單靴連中 '+data.maxWin+'／連掛 '+data.maxLoss+'｜觀望 '+data.observed;
+    for(const name of ['分形孿生','金牌','銀牌','銅牌','待觀察',...SkyTwin.types,...['莊','閒'].flatMap(x=>['連','跳'].flatMap(y=>[x+'＋'+y,y+'＋'+x]))]){
+      const line=el('div',null,'twRow');
+      line.append(el('strong',name),el('span','模擬（非實際）　'+statText(data.rows.get(name))));
+      root.append(line);
+    }
+  }catch(e){if(token===sampleJob){root.replaceChildren();status.textContent='模擬統計未完成：'+e.message}}
+}
+function refreshTwinHistoryPanels(){
+  try{
+    const n=archivedTwinShoes().length;
+    $('twSampleCaption').textContent='隨機模擬補樣 · '+SkyTwin.sampleCount(n)+' 靴（非實際開獎）';
+  }catch(e){$('twSampleCaption').textContent='隨機模擬補樣 · 封存資料待檢查'}
+  if($('twDetail').open)refreshTwinDetail();
+  if($('twSamples').open)renderTwinSamples();
+}
+$('twDetail').ontoggle=()=>{if($('twDetail').open)refreshTwinDetail()};
+$('twShoe').onchange=refreshTwinDetail;
+$('twSamples').ontoggle=()=>{if($('twSamples').open)renderTwinSamples();else sampleJob++};
 
 function drawRoads(r){
     for(let i=0;i<5;i++){
@@ -1061,7 +1142,7 @@ function drawRoads(r){
     }
 }
 async function home(resizing=false){
-  if(!resizing){job++;$('twHistory').open=false;renderTwin()}
+  if(!resizing){job++;$('twHistory').open=false;renderTwin();refreshTwinHistoryPanels()}
   const generation=++quoteGeneration;
   const settings=state.Settings, seq=state.Sequence, options=patternOptions(settings);
   const wait=$('stake');
@@ -1200,6 +1281,7 @@ function saveDraft(id) {
 
 function page(id) {
   job++;$('twHistory').open=false;
+  if(id!=='home'){$('twSamples').open=false;$('twDetail').open=false;sampleJob++}
   if(id==='strategy')$('twEnable').checked=!!state.Twin;
   document.querySelectorAll('details.mini-help[open]').forEach(x=>x.open=false);
   document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);

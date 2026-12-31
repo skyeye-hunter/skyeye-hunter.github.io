@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手 V155 Rev1</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20261231-v155-r1"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261212-v135"></script><script defer src="strategy-votes.js?v=20261231-v155-r1"></script><script defer src="twin.js?v=20261231-v155-r1"></script><script defer src="v155-core.js?v=20261231-v155-r1"></script><script defer src="v155-replay.js?v=20261231-v155-r1"></script><script defer src="app.js?v=20261231-v155-r1"></script><style>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes"><title>天眼獵手 V155 Rev2</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=20270101-v155-r2"><script defer src="wasm_exec.js"></script><script defer src="road-import.js?v=20261209-v104"></script><script defer src="license.js?v=20261212-v135"></script><script defer src="strategy-votes.js?v=20270101-v155-r2"></script><script defer src="twin.js?v=20270101-v155-r2"></script><script defer src="v155-core.js?v=20270101-v155-r2"></script><script defer src="v155-replay.js?v=20270101-v155-r2"></script><script defer src="app.js?v=20270101-v155-r2"></script><style>
 .tw{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px;line-height:1.65;overflow-wrap:anywhere;min-width:0}
 .tw summary,.tw strong{color:var(--gold);cursor:pointer}
 .tw summary{padding:5px 0;font-weight:700}
@@ -27,7 +27,13 @@
 <p>按新靴封存。歷史不含本靴，依已套用設定逐靴重算。中／掛／和，命中率不含和退及未知結果。圖形按單項計，策略按已選圖形合併。三寶各類獨立看圖，不含配注限制。</p>
 <p>分形孿生獨立判斷方向，與其他莊閒策略複選時不投票。第 13 個非和結果後，依莊閒比例、相鄰同色與換色比例排序。最強低於 55% 為混沌，達 65% 且領先另一組至少 10 個百分點為金，次強達 60% 為銀，其餘為銅。同分先看莊閒。以最強勢模擬下一局，連跟上局、跳取相反。圖形次數可重疊，中掛為該情境下分形結果，觀察及混沌不計中掛。統計含風控停止後的訊號。</p>
 <p>段長按莊閒連續顆數計。連勝達 3，交替連續 4 段各 1，單邊佔 65%。群集和離散以兩段各至少 2 與三段各 1 互換。三角為三段依次增減 1，波浪為等高的兩段至少 3 中間隔三個單，鏡像為五段對稱，週期為 2 至 4 段重複且長短有別。孿生為兩段至少 7、差不超過 1，和局分布記近 12 局至少兩和。</p></details>
-<div id="twRows"></div></details><div id="history"  class="record"></div></article></div></section><section id="strategy" class="page" hidden><div class="pattern-options toolbar">
+<div id="twRows"></div></details>
+<details class="tw" id="twSamples"><summary id="twSampleCaption">隨機模擬補樣（非實際開獎）</summary>
+<p>僅供分形孿生程式回測；固定種子重現，每次開啟依封存缺額自動補至 500 靴容量，不寫入封存、不影響當前牌路、不代表實際命中率或獲利。只生成莊／閒／和，不含對子、點數或幸運6。</p>
+<div id="twSampleStatus" role="status"></div><div id="twSampleRows"></div></details>
+<details class="tw" id="twDetail"><summary>分形孿生 · 逐局策略紀錄</summary>
+<label>資料來源／靴<select id="twShoe"></select></label><div id="twDetailStatus" role="status"></div><div id="twDetailRows" class="record"></div></details>
+<div id="history"  class="record"></div></article></div></section><section id="strategy" class="page" hidden><div class="pattern-options toolbar">
 <label><input type="checkbox" id="patternGraphics">圖形判斷</label>
 <label><input type="checkbox" id="patternMajority">三株路・多數法</label>
 <label><input type="checkbox" id="patternFirst">三株路・首顆法</label>
@@ -75,4 +81,4 @@
     <label id="roadImportMode">匯入方式 <select id="roadImportHow"><option value="append">追加到目前牌路</option><option value="replace">取代目前牌路</option></select></label>
     <button id="applyRoadImport" class="primary" disabled>確認匯入</button>
   </div>
-</dialog><p id="loading" role="status">正在載入原版 Go 核心…</p><footer>V155 Candidate ｜ 本機運算｜授權需連線｜方向占比非勝率 <span id="storageStatus"></span><div class="footer-links"><a href="./p8-preview.html?status=1">查詢序號狀態</a><a id="factoryReset" href="#factoryReset" hidden>恢復原廠設定</a></div></footer><div id="notice" role="status" hidden></div></div></body></html>
+</dialog><p id="loading" role="status">正在載入原版 Go 核心…</p><footer>V155 Rev2 ｜ 本機運算｜授權需連線｜方向占比非勝率 <span id="storageStatus"></span><div class="footer-links"><a href="./p8-preview.html?status=1">查詢序號狀態</a><a id="factoryReset" href="#factoryReset" hidden>恢復原廠設定</a></div></footer><div id="notice" role="status" hidden></div></div></body></html>

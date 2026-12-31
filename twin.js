@@ -57,17 +57,41 @@ const SkyTwin=(()=>{
    }
    return {rows,line,dd,worst,stop,net:Math.round((balance-r.capital)*100)/100};
  }
- function analyze(seq){
-   const rows=new Map();
+ // Synthetic samples are deterministic, separately derived, and never archived.
+ // Independent categorical draws: illustrative 46% B / 44.5% P / 9.5% T,
+ // not a dealt eight-deck shoe, not verified history, and no pair/point data.
+ const sampleVersion='V155-R2-IID-1',sampleCapacity=500,sampleRounds=70;
+ function sampleCount(archiveCount){
+   if(!Number.isSafeInteger(archiveCount)||archiveCount<0)throw Error('封存數量異常');
+   return Math.max(0,sampleCapacity-archiveCount);
+ }
+ function sampleSequence(index){
+   if(!Number.isInteger(index)||index<0||index>=sampleCapacity)throw Error('模擬靴索引無效');
+   let seed=(0x71fa2027^Math.imul(index+1,0x9e3779b9))>>>0,seq='';
+   for(let i=0;i<sampleRounds;i++){
+     seed=(seed+0x6D2B79F5)>>>0;
+     let x=seed;
+     x=Math.imul(x^(x>>>15),x|1);
+     x^=x+Math.imul(x^(x>>>7),x|61);
+     const u=((x^(x>>>14))>>>0)/4294967296;
+     seq+=u<.46?'B':u<.905?'P':'T';
+   }
+   return seq;
+ }
+ function analyze(seq,detailed=false){
+   const rows=new Map(),records=[],streak={win:0,loss:0,maxWin:0,maxLoss:0,observe:0};
    const count=(k,key)=>{if(!rows.has(k))rows.set(k,{W:0,L:0,T:0,N:0});const v=rows.get(k);v.N++;if(key)v[key]++};
    for(const [i,out] of Array.from(seq).entries()){
      const f=classify(seq.slice(0,i)),key=!f.pick?'':out==='T'?'T':out===f.pick?'W':'L';
-     if(key)count('分形孿生',key);
+     if(key)count('分形孿生',key);else streak.observe++;
      count(f.grade,key);
      if(f.pick)count(f.kind,key);
      for(const tag of f.tags)if(tag!==f.grade)count(tag,key);
+     if(key==='W'){streak.win++;streak.loss=0;streak.maxWin=Math.max(streak.maxWin,streak.win)}
+     if(key==='L'){streak.loss++;streak.win=0;streak.maxLoss=Math.max(streak.maxLoss,streak.loss)}
+     if(detailed)records.push({round:i+1,grade:f.grade,pick:f.pick,kind:f.kind,tags:f.tags,result:out,outcome:key||'O',win:streak.win,loss:streak.loss});
    }
-   return {rows};
+   return {rows,streak,records};
  }
  function pack(s){
    return {id:s.ShoeID,time:Date.now(),seq:s.Sequence,data:Array.from(s.Sequence,(_,i)=>String.fromCharCode(33+(s.Pairs[i]??4)*22+(s.Points[i]??10)*2+Number(!!s.SixKnown[i]))).join('')};
@@ -88,5 +112,5 @@ const SkyTwin=(()=>{
    list.push(pack(s));
    localStorage.setItem(key,JSON.stringify(list.slice(-500)));
  }
- return {types,defaults,simulate,analyze,classify,archive,read,unpack};
+ return {types,defaults,simulate,analyze,classify,archive,read,unpack,sampleVersion,sampleCapacity,sampleRounds,sampleCount,sampleSequence};
 })();
