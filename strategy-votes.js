@@ -68,6 +68,7 @@ const SkyEyeVotes = (() => {
       const tri = canRecommend && options.triPower && last ? (trend?last:opposite(last)) : 0;
       add('triPower',tri);
       if (options.operator) add('operator',askRoad(columns));
+      if(canRecommend&&options.twin){const f=SkyTwin.classify(sequence.slice(0,i));if(f.pick)votes.push({key:'twin',Source:'分形孿生',Name:f.grade,Side:f.pick.charCodeAt(0)});}
       const decision=tally(votes);
       rounds.push({...decision,votes});
       const result=sequence.charCodeAt(i);

@@ -264,14 +264,14 @@ state.ShoeOwner=scope;
 state.ShoeID ||= crypto.randomUUID();
 state.TwinRisk={...SkyTwin.defaults,...state.TwinRisk};
 // V154 held the old strategy selection in the active options even during simulation.
-const migrateTwin=state.TwinOnly&&Object.values(state.Settings.PatternOptions||{}).some(Boolean);
+const migrateTwin=!!state.TwinOnly;
 if(state.TwinOnly){
-  if(migrateTwin)state.PriorOptions=clone(state.Settings.PatternOptions);
+  if(Object.values(state.Settings.PatternOptions||{}).some(Boolean))state.PriorOptions=clone(state.Settings.PatternOptions);
   state.Settings.PatternOptions=dormantOptions();
   state.Twin=true;
   state.Combo=factoryCombo;
 }
-
+state.TwinOnly=false;
 normalize(state.Settings);
 try{if(!localStorage.getItem(KEY)){const prev=JSON.parse(localStorage.getItem('skyeye.web.v010')||'null');if(prev&&typeof prev.seq==='string'&&/^[BPT]{0,400}$/.test(prev.seq)){state.Twin=state.TwinOnly=false;state.Settings.PatternOptions=conventionalOptions();state.Sequence=prev.seq;state.Theme=prev.theme==='light'?'light':'dark';note('已保留當前舊網頁牌局。')}}}catch(e){note('舊網頁資料未移轉')}
 state.Points = Array.from({length: state.Sequence.length}, (_, i) => {
@@ -293,7 +293,9 @@ document.querySelectorAll('[data-pair]').forEach(button => {
   button.onclick = () => { pendingPairs ^= Number(button.dataset.pair); renderPairInput(); };
 });
 function patternOptions(settings) {
-  return {graphics:true, majority:false, first:false, formation:false, triPower:false, operator:false, treasures:false, ...settings.PatternOptions};
+  const options={graphics:true, majority:false, first:false, formation:false, triPower:false, operator:false, treasures:false, ...settings.PatternOptions};
+  options.twin=!!state.Twin&&!['graphics','majority','first','formation','triPower','operator'].some(k=>options[k]);
+  return options;
 }
 function pairRank(pairs) {
   const count = bit => pairs.filter(value => value !== null && (value & bit)).length;
@@ -888,40 +890,17 @@ function readFundQuote(sequence,settings) {
   return result;
 }
 
-const riskFields={capital:'模擬本金',unit:'固定單注',cap:'單注上限',profit:'停利 %',loss:'停損 %',draw:'最大回撤 %'};
-for(const [id,label] of Object.entries(riskFields)){
-  const l=el('label',label),input=el('input');input.id='tw_'+id;input.type='number';input.min=1;input.step=1;
-  input.max=['capital','unit','cap'].includes(id)?1000000000:100;
-  l.append(input);$('twFields').append(l);
-}
-function riskInputs(r){for(const k in riskFields)$('tw_'+k).value=r[k]}
-function getRisk(){
-  const r={};for(const k in riskFields){
-    const input=$('tw_'+k);r[k]=input.valueAsNumber;
-    if(!Number.isInteger(r[k])||!input.validity.valid)throw Error('請檢查分形孿生的'+riskFields[k]);
-  }return r;
-}
-function twinView(seq,f,sim){
-  const pick=sim.stop?'':f.pick;
-  const label=pick==='B'?'莊':pick==='P'?'閒':'觀望';
-  const reason=sim.stop||(f.grade==='待觀察'?'非和局 '+seq.replaceAll('T','').length+'/13':f.grade==='混沌'?'混沌，強弱未明':f.kind+' ・ '+f.grade);
-  return {pick,label,reason};
-}
 function renderTwin(){
-  $('twInline').hidden=!state.Twin||state.TwinOnly;
-  const box=$('twLive');box.hidden=!state.Twin;
-  if(box.hidden)return;
-  const f=SkyTwin.classify(state.Sequence),r=SkyTwin.simulate(state.Sequence,state.TwinRisk);
-  const view=twinView(state.Sequence,f,r);
-  $('twCaption').textContent='分形孿生（模擬）｜'+view.label+' ・ '+view.reason;
-  $('twInline').textContent='分形孿生（模擬） → '+view.label+' ｜ '+view.reason+' ｜ 不計票';
+  const active=!!state.Twin, f=SkyTwin.classify(state.Sequence), options=patternOptions(state.Settings);
+  $('twInline').hidden=!active;
+  $('twLive').hidden=!active;
+  if(!active)return;
+  const label=f.pick==='B'?'莊':f.pick==='P'?'閒':'觀望';
+  const reason=f.grade==='待觀察'?'非和局 '+state.Sequence.replaceAll('T','').length+'/13':f.grade==='混沌'?'混沌，強弱未明':f.kind+' ・ '+f.grade;
+  $('twCaption').textContent='分形孿生｜'+label+' ・ '+reason;
+  $('twInline').textContent='分形孿生 → '+label+' ｜ '+reason+(options.twin?' ｜ 一般籌碼法':' ｜ 僅分析');
   $('twScore').textContent=f.scores.map((x,i)=>'莊閒連跳'[i]+x.toFixed(1)+'%').join('　');
   $('twTags').textContent=(f.tags.join('、')||'尚無圖形')+' ｜ 近12局和 '+f.ties;
-  $('twNet').textContent='模擬損益 '+r.net+' ｜ 最大回撤 '+r.dd.toFixed(2)+'% ｜ 最長連掛 '+r.worst+' ｜ '+(r.stop||'模擬中');
-  const canvas=$('twCurve'),ctx=canvas.getContext('2d'),lo=Math.min(...r.line),hi=Math.max(...r.line);
-  ctx.clearRect(0,0,600,90);ctx.beginPath();ctx.strokeStyle='#c99a48';ctx.lineWidth=3;
-  r.line.forEach((v,i)=>ctx.lineTo(2+i*596/(r.line.length-1||1),hi===lo?45:84-78*(v-lo)/(hi-lo)));
-  ctx.stroke();
 }
 const waitFrame=()=>new Promise(done=>setTimeout(done,0));
 let job=0, historyConfig='';
@@ -963,7 +942,7 @@ async function evaluateShoe(shoe,settings,token){
     put('s/side'+k,sideLabels[k]+' · 已選聯集',totals[k]);
     for(const [n,[W,L]] of Object.entries(group))put('b/'+k+n,sideLabels[k]+' · '+n,{W,L,T:0});
   });
-  const sim=SkyTwin.simulate(seq,state.TwinRisk);
+  const sim=SkyTwin.analyze(seq);
   for(const n of ['分形孿生','金牌','銀牌','銅牌','待觀察',...SkyTwin.types,...['莊','閒'].flatMap(x=>['連','跳'].flatMap(y=>[x+'＋'+y,y+'＋'+x]))])
     put('t/'+n,n,sim.rows.get(n)||{W:0,L:0,T:0,N:0});
   return {rows,sim};
@@ -987,13 +966,13 @@ async function replayHistory(){
   $('twRows').replaceChildren();msg.textContent='正在重算本靴…';
   try{
     const list=SkyTwin.read(archiveKey).filter(x=>x.id!==state.ShoeID),settings=clone(state.Settings);
-    const config=JSON.stringify([settings,state.TwinRisk]);
+    const config=JSON.stringify(settings);
     if(config!==historyConfig){historyCache.clear();historyConfig=config}
     const active=new Set(list.map(x=>x.seq+'|'+x.data));
     for(const k of historyCache.keys())if(!active.has(k))historyCache.delete(k);
     const now=await evaluateShoe(state,settings,token),sum=new Map();
     if(token!==job)return;
-    let net=0,worst=0,dd=0,idx=0;
+    let idx=0;
     for(const packed of list){
       if(token!==job)return;
       const key=packed.seq+'|'+packed.data;
@@ -1004,46 +983,17 @@ async function replayHistory(){
         if(!sum.has(id))sum.set(id,{W:0,L:0,T:0,...(v.N==null?{}:{N:0})});
         const total=sum.get(id);for(const k in total)total[k]+=v[k]||0;
       }
-      net+=data.sim.net;worst=Math.max(worst,data.sim.worst);dd=Math.max(dd,data.sim.dd);
       msg.textContent='已重算 '+(++idx)+' / '+list.length+' 靴';
       if(idx%8===0)await waitFrame();
     }
     if(token!==job)return;
     results(now.rows,sum);
-    msg.textContent='本靴 '+state.Sequence.length+' 局 ｜ 歷史 '+list.length+' / 500 靴。分形逐靴模擬合計 '+net.toFixed(2)+'，最大單靴回撤 '+dd.toFixed(2)+'%，最長連掛 '+worst+'。';
+    msg.textContent='本靴 '+state.Sequence.length+' 局 ｜ 歷史 '+list.length+' / 500 靴。分形命中統計不依賴籌碼設定。';
   }catch(e){if(token===job)msg.textContent='回測未完成，'+e.message}
 }
 $('twHistory').ontoggle=()=>{if($('twHistory').open)replayHistory();else job++};
 $('twRun').onclick=()=>{historyCache.clear();replayHistory()};
 
-const twinName='分形孿生-獨立風險控制';
-
-const twinUnits=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
-function showTwinHome(seq){
-  const f=SkyTwin.classify(seq),sim=SkyTwin.simulate(seq,state.TwinRisk);
-  const {pick,label,reason}=twinView(seq,f,sim);
-  $('status').textContent=seq.length+'局 ｜ 分形孿生（模擬）｜'+label;
-  $('direction').textContent=label;$('direction').className='direction '+(pick||'wait');
-  $('stake').textContent='0';
-  $('actualDirection').textContent='模擬訊號，未配注';
-  $('treasureContext').textContent=reason;
-  setSignalRows(pick?[{Side:pick.charCodeAt(0),Source:'分形孿生'}]:[],[]);
-  $('wallet').textContent=twinUnits.format(sim.line.at(-1));
-  $('pnl').textContent=(sim.net>0?'+':'')+twinUnits.format(sim.net);
-  $('pnl').className=sim.net>0?'pos':sim.net<0?'neg':'';
-  $('fundname').textContent=twinName;
-  $('fundstats').textContent=$('twNet').textContent;
-  const history=[],ledger=[];
-  for(let i=0;i<seq.length;i++){
-    const delta=Math.round((sim.line[i+1]-sim.line[i])*100)/100;
-    const tag=String(i+1).padStart(3,'0')+' '+(state.Points[i]===6&&seq[i]==='B'?'幸運6':name(seq.charCodeAt(i)))+' '+pairText(state.Pairs[i]);
-    history.push(tag);
-    ledger.push(tag+' ｜ '+(delta>0?'+':'')+delta+' ｜ '+twinUnits.format(sim.line[i+1]));
-  }
-  const count=sim.rows.get('分形孿生');
-  $('stats').textContent='模擬訊號 ｜ 中／掛／和 '+statText(count);
-  setRows('history',history.reverse());setRows('ledger',ledger.reverse());
-}
 function drawRoads(r){
     for(let i=0;i<5;i++){
       const board=$('road'+i), height=innerWidth<380?54:innerWidth<850?66:120;
@@ -1064,13 +1014,8 @@ async function home(resizing=false){
   $('treasureDirection').hidden=$('treasureQuote').hidden=true;
   $('treasureContext').textContent='';$('playNotes').hidden=true;
   try {
-    $('wallet').previousElementSibling.textContent=state.TwinOnly?'模擬餘額':'可用餘額';
-    $('pnl').previousElementSibling.textContent=state.TwinOnly?'模擬損益':'當前輸贏';
-    if(state.TwinOnly){
-      drawRoads(call('home',{Sequence:seq,Settings:settings}));
-      showTwinHome(seq);
-      return;
-    }
+    $('wallet').previousElementSibling.textContent='可用餘額';
+    $('pnl').previousElementSibling.textContent='當前輸贏';
     await loadFundCore();
     if(generation!==quoteGeneration || $('home').hidden) return;
     const r=call('home',{Sequence:seq,Settings:settings});
@@ -1191,7 +1136,6 @@ function saveDraft(id) {
 function page(id) {
   job++;$('twHistory').open=false;
   if(id==='strategy')$('twEnable').checked=!!state.Twin;
-  if(id==='fund')riskInputs(state.TwinRisk);
   document.querySelectorAll('details.mini-help[open]').forEach(x=>x.open=false);
   document.querySelectorAll('.page').forEach(x=>x.hidden=x.id!==id);
   if(id==='home'){home();scrollTo(0,0);return;}
@@ -1199,7 +1143,7 @@ function page(id) {
   normalize(draft);
 
   const render=()=>{
-    if(id==='fund'){fundForm();if(state.TwinOnly)$('kind').value='twin';fundMode();return;}
+    if(id==='fund'){fundForm();return;}
     $('strategyHelp').open=false;
     $('graphicSettings').open=false;
     normalize(draft);
@@ -1252,41 +1196,18 @@ function page(id) {
 }
 
 function applySettings(id,combo=state.Combo) {
-  const previous=state.Settings, previousCombo=state.Combo;
-  const oldTwin=state.Twin,oldRisk=state.TwinRisk,oldOnly=state.TwinOnly;
-  if(id==='strategy'){
-    state.Twin=$('twEnable').checked;
-    state.TwinOnly=state.Twin&&!Object.values(draft.PatternOptions).some(Boolean);
-
-  }
-  if(id==='fund'){
-    const only=$('kind').value==='twin';
-    if(only){
-      state.TwinRisk=getRisk();
-      state.Twin=true;
-      draft.Funds=previous.Funds;
-    }else if(oldOnly)state.Twin=false;
-    else if(oldTwin)state.TwinRisk=getRisk();
-    state.TwinOnly=only;
-  }
-  const prior=state.PriorOptions;
-  if(state.TwinOnly){
-    if(!oldOnly&&Object.values(previous.PatternOptions||{}).some(Boolean))state.PriorOptions=clone(previous.PatternOptions);
-    draft.PatternOptions=dormantOptions();
-    combo=factoryCombo;
-  }else{
-    if(oldOnly&&id==='fund')draft.PatternOptions=clone(prior||conventionalOptions());
-    if(combo===factoryCombo)combo='已儲存組合';
-  }
+  const previous=state.Settings, previousCombo=state.Combo, oldTwin=state.Twin, oldOnly=state.TwinOnly;
+  if(id==='strategy')state.Twin=$('twEnable').checked;
+  state.TwinOnly=false;
+  if(state.Twin&&!Object.values(draft.PatternOptions||{}).some(Boolean))combo=factoryCombo;
+  else if(combo===factoryCombo)combo='已儲存組合';
   state.Settings=draft;
   state.Combo=combo;
   if(!save()){
-    state.PriorOptions=prior;state.TwinOnly=oldOnly;state.Twin=oldTwin;state.TwinRisk=oldRisk;state.Settings=previous;
-    state.Combo=previousCombo;
+    state.Twin=oldTwin;state.TwinOnly=oldOnly;state.Settings=previous;state.Combo=previousCombo;
     return;
   }
   discardDraft(id);
-  if(oldOnly!==state.TwinOnly)discardDraft(id==='fund'?'strategy':'fund');
   page('home');
 }
 
@@ -1296,12 +1217,6 @@ for(const id of ['strategy','fund']){
   }
 }
 function retryUI(){$('retryFields').hidden=$('retry').value!=='1'}function readPolicy(){draft.PatternOptions=Object.fromEntries(SkyEyeVotes.strategies.map(([key,id])=>[key,$(id).checked]));draft.Mode=$('mode').value;draft.Retry={Enabled:$('retry').value==='1',Threshold:Number($('threshold').value),Max:Number($('maxRetry').value)}}
-$('strategyDefaults').onclick=()=>{
-  const initial=defaultSettings();$('twEnable').checked=true;
-  for(const p of initial.Plays)if(!draft.Plays.some(x=>x.ID===p.ID))draft.Plays.push(p);
-  Object.assign(draft,{PatternOptions:initial.PatternOptions,Keys:initial.Keys,Mode:initial.Mode,Retry:initial.Retry,SideRules:initial.SideRules,SideMode:initial.SideMode,_combo:factoryCombo});
-  showPatternOptions(draft);drawSideGrid();$('mode').value=initial.Mode;$('retry').value='0';retryUI();refreshCatalog();saveDraft('strategy');
-};
 function refreshCatalog(){catalog=call('catalog',{Settings:draft,Sequence:state.Sequence});playCatalog();catalog.cards=foldDragons(catalog.cards);renderStrategy()}
 function cardVisual(c){let cells=c.Cells||[],cols=c.Cols||1,rows=c.Rows||1;if(!cells.length){let seq=c.Sequence||'';if(c.Kind===6){cells=[...seq].map((v,i)=>({C:Math.floor(i/3),R:i%3,V:v.charCodeAt(0)}));cols=Math.ceil(seq.length/3);rows=3}else{let col=0,row=0,prev='',arr=[...seq,...(c.Next?[String.fromCharCode(c.Next)]:[])];cells=arr.map((v,i)=>{if(i&&v===prev)row++;else if(i){col++;row=0}prev=v;return{C:col,R:row,V:v.charCodeAt(0),Future:i===arr.length-1&&!!c.Next}});cols=col+1;rows=Math.max(1,...cells.map(v=>v.R+1))}}return svgRoad(cells,c.Kind===4?4:c.Kind===3?3:c.Kind===5?0:1,cols,rows,true)}
 function strategyGroups(cards) {
@@ -1518,15 +1433,12 @@ function updateAutomaticBase(kind){
 }
 
 function fundMode(){
-  const only=$('kind').value==='twin';
-  for(const el of [$('fundDirection').closest('label'),$('commonFields'),$('special'),$('fundHelp').closest('details'),$('fundSnapshot').parentElement])el.hidden=only;
-  $('twFields').closest('details').hidden=!only&&(!state.Twin||state.TwinOnly);
-  if(only){$('fundValidation').hidden=true;$('applyFund').disabled=false}
+  for(const elem of [$('fundDirection').closest('label'),$('commonFields'),$('special'),$('fundHelp').closest('details')])elem.hidden=false;
 }
 function fundForm(){
   const f=draft.Funds;
   prevKind=f.Kind;
-  select('kind',[['twin',twinName],...meta.menu.map(m=>[m.Kind,m.Name])],f.Kind);fundMode();
+  select('kind',meta.menu.map(m=>[m.Kind,m.Name]),f.Kind);fundMode();
   $('fundDirection').value=f.Direction;
   const g=$('commonFields'), automatic=automaticBaseKind(f.Kind);
   g.replaceChildren();
@@ -1738,7 +1650,7 @@ $('fund').addEventListener('input', () => {
   fundValidationTimer = setTimeout(showFundValidation,120);
 });
 
-$('kind').onchange=()=>{try{let next=$('kind').value;if(next==='twin'){fundMode();return}if(!$('commonFields').hidden){readCommon();readSpecial(prevKind);}draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{if($('kind').value==='twin'){applySettings('fund');return}readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{riskInputs(SkyTwin.defaults);$('kind').value='twin';fundMode()};
+$('kind').onchange=()=>{try{let next=$('kind').value;if(!$('commonFields').hidden){readCommon();readSpecial(prevKind);}draft.Funds.Kind=next;if(next==='layer66'&&!draft.Funds.layerRules?.length&&!(draft.Funds.Grid?.[3]||[]).length)draft.Funds.layerRules=Array.from({length:3},()=>({winMode:0,winCount:1,winTarget:0,lossMode:0,lossCount:1,lossTarget:0}));fundForm()}catch(e){$('kind').value=prevKind;note(e.message)}};$('applyFund').onclick=()=>{if(!showFundValidation())return;try{readCommon();readSpecial(draft.Funds.Kind);validate(draft);applySettings('fund')}catch(e){note(e.message)}};$('resetFund').onclick=()=>{draft.Funds=clone(defaultSettings().Funds);fundForm();saveDraft('fund')};
 let roadImage, roadBox, roadStart, roadRows = [], roadRequest = 0;
 const roadCanvas = $('roadPhoto'), roadContext = roadCanvas.getContext('2d', {willReadFrequently: true});
 
@@ -1941,7 +1853,7 @@ try{
  if(active.ShoeID&&(active.ShoeID!==state.ShoeID||active.Sequence!==state.Sequence))return note('其他頁面已更新，請重新整理');
  SkyTwin.archive(archiveKey,state);
 }catch(e){return note('封存失敗，已保留本靴。請檢查本機空間')}
-state={...prior,ShoeID:crypto.randomUUID(),Sequence:''};state.Points=[];delete state.Pre152;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];if(!save()){state=prior;return}pendingPairs=0;renderPairInput();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};SkyEyeSnapshot.bind(()=>({settings:draft,catalog,combo:draft._combo||state.Combo}),note);
+state={...prior,ShoeID:crypto.randomUUID(),Sequence:''};state.Points=[];delete state.Pre152;delete state.Pre143;delete state.Pre144;delete state.BeforePlays;state.SixKnown=[];state.LegacyShoe=false;state.Pairs=[];if(!save()){state=prior;return}pendingPairs=0;renderPairInput();home()};$('theme').onclick=()=>{state.Theme=state.Theme==='light'?'dark':'light';document.body.classList.toggle('light',state.Theme==='light');save()};
 const factoryReset=$('factoryReset');
 factoryReset.addEventListener('click',event=>{
   event.preventDefault();
@@ -1952,7 +1864,7 @@ factoryReset.addEventListener('click',event=>{
   settings.Custom=state.Settings.Custom;
   validate(settings);
   const previous=state;
-  state={...state,Settings:settings,Theme:'dark',Twin:true,TwinOnly:true,TwinRisk:{...SkyTwin.defaults},Combo:factoryCombo};
+  state={...state,Settings:settings,Theme:'dark',Twin:true,TwinOnly:false,TwinRisk:{...SkyTwin.defaults},Combo:factoryCombo};
   delete state.PriorOptions;
   if(!save()){state=previous;return}
   $('twEnable').checked=true;
@@ -1962,9 +1874,9 @@ factoryReset.addEventListener('click',event=>{
   draft=null;
   document.body.classList.remove('light');
   page('home');
-  note('已恢復原廠設定，僅啟用分形孿生（模擬）');
+  note('已恢復原廠設定，僅啟用分形孿生；使用一般籌碼法');
 });
-if(migrateTwin)save();
+if(migrateTwin){save();note('分形孿生已改用一般籌碼法，請核對既有籌碼設定。')}
 factoryReset.hidden=false;
 document.body.classList.toggle('light',state.Theme==='light');$('loading').hidden=true;$('main').hidden=false;fitResultButtonLabels();home();window.addEventListener('resize',()=>{clearTimeout(window._skyResize);window._skyResize=setTimeout(()=>{if(!$('home').hidden)home(true)},120)});
 })().catch(e=>{document.getElementById('loading').textContent=e.message;console.error(e)});

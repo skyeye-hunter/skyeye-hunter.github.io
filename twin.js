@@ -57,6 +57,18 @@ const SkyTwin=(()=>{
    }
    return {rows,line,dd,worst,stop,net:Math.round((balance-r.capital)*100)/100};
  }
+ function analyze(seq){
+   const rows=new Map();
+   const count=(k,key)=>{if(!rows.has(k))rows.set(k,{W:0,L:0,T:0,N:0});const v=rows.get(k);v.N++;if(key)v[key]++};
+   for(const [i,out] of Array.from(seq).entries()){
+     const f=classify(seq.slice(0,i)),key=!f.pick?'':out==='T'?'T':out===f.pick?'W':'L';
+     if(key)count('分形孿生',key);
+     count(f.grade,key);
+     if(f.pick)count(f.kind,key);
+     for(const tag of f.tags)if(tag!==f.grade)count(tag,key);
+   }
+   return {rows};
+ }
  function pack(s){
    return {id:s.ShoeID,time:Date.now(),seq:s.Sequence,data:Array.from(s.Sequence,(_,i)=>String.fromCharCode(33+(s.Pairs[i]??4)*22+(s.Points[i]??10)*2+Number(!!s.SixKnown[i]))).join('')};
  }
@@ -76,5 +88,5 @@ const SkyTwin=(()=>{
    list.push(pack(s));
    localStorage.setItem(key,JSON.stringify(list.slice(-500)));
  }
- return {types,defaults,simulate,classify,archive,read,unpack};
+ return {types,defaults,simulate,analyze,classify,archive,read,unpack};
 })();
